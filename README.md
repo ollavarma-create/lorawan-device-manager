@@ -54,9 +54,11 @@ Keep the two-byte drain sensor payload. Byte 0 is the water state. Byte 1 is a f
 
 ## Run the bench simulator
 
-From the repository root, with Python and Node.js available:
+With Git, Python, and Node.js available, clone the repository and run the simulator:
 
 ```sh
+git clone https://github.com/ollavarma-create/lorawan-device-manager.git
+cd lorawan-device-manager
 python -m venv .venv
 .venv/bin/python -m pip install -e 'app[gui]'
 .venv/bin/lorawan-manager-gui
