@@ -52,6 +52,27 @@ Säilytetään ensimmäisessä testissä salaojaprojektin kaksitavuinen payload.
 | Downlink | ChirpStack hyväksyy lähetysvälin muutoksen jonoon. Käyttöönotto todennetaan laitteen ilmoittamasta asetuksesta tai seuraavien lähetysten ajoituksesta. Testataan myös uudelleenkäynnistyksen jälkeen. |
 | OTA | Downlink avaa Wi-Fi-huoltotilan. Sovellus tarkistaa build-kohteen ja sovellusosion koon, siirtää binäärin ja todentaa uuden firmwareversion sekä seuraavan uplinkin samalla DevEUI:lla. Asetukset säilyvät. |
 
+## Pöytätestin simulaattori
+
+Aja repositorion juuressa, kun Python ja Node.js ovat käytettävissä:
+
+```sh
+python -m venv .venv
+.venv/bin/python -m pip install -e 'app[gui]'
+.venv/bin/lorawan-manager-gui
+```
+
+Valinta **Switch closed (wet)** vaihtaa simuloidun kytkimen tilaa. Näet raakapayloadin ja ChirpStack-dekooderin tuloksen. **Build bench firmware** kääntää tiedoston `firmware/.pio/build/drain_bench/firmware.bin`. Vastaava CLI-komento on `.venv/bin/lorawan-manager build`.
+
+Aseta fyysistä testiä varten paikalliset tunnukset ennen käännöstä, kytke antenni ja käytä USB-virtaa. Kytke kytkin GPIO27:n ja maan väliin. Jätä elektrodin heräte irti. Kytke radio firmwaren pinnimääritysten mukaan, rekisteröi laite ChirpStackin testisovellukseen ja lataa dekooderi `payloads/drain-v1/decode.js`. Avoimella kytkimellä odotetaan payloadia `00 32` ja suljetulla `01 32`. Pöytäfirmware lukee GPIO:n ja käyttää kiinteää 50 prosentin akkuarvoa. GUI tuottaa binäärin. USB-ohjelmointi ja ChirpStack-rekisteröinti tehdään tässä versiossa käsin.
+
+Pöytätestikohde tulostaa DevEUI:n nopeudella 115200 baud ja käyttää tuoreilla asetuksilla 60 sekunnin oletusväliä.
+
+```sh
+.venv/bin/pio run -d firmware -e drain_bench -t upload --upload-port /dev/ttyUSB0
+.venv/bin/pio device monitor --port /dev/ttyUSB0 --baud 115200
+```
+
 ## Asetukset ja tunnisteet
 
 NVS-kenttien nimet alla ovat ehdotus. Nykyinen salaojafirmware tukee jo lähetysvälin, JoinEUI:n ja AppKeyn tallentamista. Sarjaportin asetusprotokolla, Wi-Fi- ja OTA-asetukset sekä GPIO-valinnat kuuluvat ensimmäiseen sovitukseen. Protokolla näyttää asetusten tilan paljastamatta salasanoja tai avaimia lokissa.

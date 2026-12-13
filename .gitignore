@@ -1,3 +1,7 @@
 .pio/
 .vscode/
 /firmware/src/secrets.local.h
+
+.venv/
+__pycache__/
+*.egg-info/
