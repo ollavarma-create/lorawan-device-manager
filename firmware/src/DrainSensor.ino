@@ -27,7 +27,11 @@
 
 // -----------------------------------------------
 // Logging (false = production, true = debug)
+#if defined(DRAIN_BENCH)
+#define DEBUG true
+#else
 #define DEBUG false
+#endif
 
 // -----------------------------------------------
 // RTC memory persists through deep sleep
@@ -198,6 +202,12 @@ void setup() {
   PinConfig pins = getDefaultPinConfig();
 
   // ── 4. Battery measurement ──────────────────────────────────────
+#if defined(DRAIN_BENCH)
+  const uint8_t batt = 50;
+  pinMode(WATER_SENSE_GPIO, INPUT_PULLUP);
+  const bool wet = digitalRead(WATER_SENSE_GPIO) == LOW;
+  pinMode(WATER_SENSE_GPIO, INPUT);
+#else
   batteryBegin();
   float   vbatt = batteryVoltage();
   uint8_t batt  = batteryPercent(vbatt);
@@ -206,6 +216,7 @@ void setup() {
   // ── 5. Water measurement ──────────────────────────────────────
   waterSensorBegin();
   bool wet = waterDetected();
+#endif
   if (DEBUG) Serial.printf("[water] %s\n", wet ? "VETTÄ HAVAITTU" : "Kuiva");
 
   // ── 6. Radio + LoRaWAN ───────────────────────────────────

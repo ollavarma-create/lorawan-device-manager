@@ -52,6 +52,27 @@ Keep the two-byte drain sensor payload. Byte 0 is the water state. Byte 1 is a f
 | Downlink | ChirpStack accepts an interval change into its queue. Device status or later uplink timing confirms the change. Verify that the interval survives reboot. |
 | OTA | A downlink opens Wi-Fi maintenance mode. The app checks target compatibility and partition size, uploads the binary, and verifies the new firmware version and a fresh uplink under the same DevEUI. Settings are retained. |
 
+## Run the bench simulator
+
+From the repository root, with Python and Node.js available:
+
+```sh
+python -m venv .venv
+.venv/bin/python -m pip install -e 'app[gui]'
+.venv/bin/lorawan-manager-gui
+```
+
+Toggle **Switch closed (wet)** to preview the raw payload and the actual ChirpStack codec output. **Build bench firmware** runs PlatformIO and writes `firmware/.pio/build/drain_bench/firmware.bin`. The equivalent CLI command is `.venv/bin/lorawan-manager build`.
+
+For the physical test, set local credentials before building, fit the antenna, and use USB power. Connect a switch between GPIO27 and ground and leave the electrode drive disconnected. With the radio wired according to the firmware pin definitions, register the device in the ChirpStack test application and load `payloads/drain-v1/decode.js`. Check for `00 32` when open and `01 32` when closed. The bench firmware reads the GPIO and supplies a fixed battery value of 50%. The GUI builds the file. Flashing and ChirpStack registration are manual in this version.
+
+The bench target prints its DevEUI at 115200 baud and uses a 60-second default interval on a fresh configuration.
+
+```sh
+.venv/bin/pio run -d firmware -e drain_bench -t upload --upload-port /dev/ttyUSB0
+.venv/bin/pio device monitor --port /dev/ttyUSB0 --baud 115200
+```
+
 ## NVS and application settings
 
 The existing drain firmware stores the transmit interval, JoinEUI, and AppKey in NVS. The first adaptation adds serial provisioning, Wi-Fi and OTA settings, and pin selection. Show configuration status without exposing secrets in logs.

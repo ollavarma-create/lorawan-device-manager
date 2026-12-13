@@ -59,7 +59,11 @@
 
 // -----------------------------------------------
 // Deep sleep – default interval is one hour
+#if defined(DRAIN_BENCH)
+#define DEFAULT_SLEEP_SEC   60
+#else
 #define DEFAULT_SLEEP_SEC   3600
+#endif
 
 // -----------------------------------------------
 // Water sensor: resistive electrode pair
