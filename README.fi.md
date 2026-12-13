@@ -79,7 +79,7 @@ Pöytätestikohde tulostaa DevEUI:n nopeudella 115200 baud ja käyttää tuoreil
 
 Avaa **Settings**. Avaa ChirpStack v4:n käyttöliittymässä käytettävä tenant, valitse **API Keys** ja luo tenantin API-avain. Kopioi tenantin UUID selaimen osoitteesta. Anna avain ja gRPC-osoite muodossa `palvelin:portti`. Tavallisessa suorassa asennuksessa portti on 8080. Valitse **Use TLS** palvelimen asetusten mukaan. Käytä salaamatonta yhteyttä vain luotetussa verkossa. **Test connection** hakee tenantin sovellukset ja laiteprofiilit.
 
-Syötä OTA:ta varten olemassa olevan Wi-Fi-verkon nimi ja salasana sekä erillinen OTA-salasana. Osoite, tenantin UUID, TLS-valinta ja verkon nimi muistetaan paikallisesti. Salaisuudet säilyvät istunnon ajan. Tämä näkymä lukee ChirpStackin tiedot. Laitteen rekisteröinti ja USB-asetusten kirjoittaminen toteutetaan erikseen.
+Syötä OTA:ta varten olemassa olevan Wi-Fi-verkon nimi ja salasana sekä erillinen OTA-salasana. Osoite, tenantin UUID, TLS-valinta ja verkon nimi muistetaan paikallisesti. Wi-Fi- ja OTA-salasanat säilyvät istunnon ajan. Tallenna ChirpStackin avain käyttöjärjestelmän avainsäilöön valitsemalla **Remember API key** ja painamalla **Apply API key preference**. Voit käyttää aiempaa avainta, jos sen arvo on tallessa. ChirpStack-sovellus ryhmittelee laitteet ja niiden integraatiot. Jokainen laite käyttää tenant-tason laiteprofiilia, joka määrää LoRaWAN-asetukset ja payload-dekooderin. Laitteen rekisteröinti ja USB-asetusten kirjoittaminen toteutetaan erikseen.
 
 ### Salaojan pöytäprofiili ja downlink-komennot
 

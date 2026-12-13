@@ -79,7 +79,7 @@ The bench target prints its DevEUI at 115200 baud and uses a 60-second default i
 
 Open **Settings**. In ChirpStack v4, open the target tenant, select **API Keys**, and create a tenant key. Copy the tenant UUID from its browser URL. Enter the key and the gRPC address in `host:port` format. A typical direct installation uses port 8080. Match **Use TLS** to the endpoint. Use plaintext only on a trusted network. **Test connection** lists the tenant's applications and device profiles.
 
-Enter the existing Wi-Fi network's SSID, Wi-Fi password, and separate OTA password for later provisioning. The app remembers the address, tenant ID, TLS preference and SSID locally. Secrets stay in the current session. This settings screen reads the ChirpStack catalog. Device registration and USB configuration are separate implementation steps.
+Enter the existing Wi-Fi network's SSID, Wi-Fi password, and separate OTA password for later provisioning. The app remembers the address, tenant ID, TLS preference and SSID locally. Wi-Fi and OTA passwords stay in the current session. Select **Remember API key** and **Apply API key preference** to save the ChirpStack token in the system credential store. Reuse an existing token if you still have it. An application groups devices and their integrations. Each registered device uses a tenant-level device profile, which defines its LoRaWAN settings and payload codec. Device registration and USB configuration are separate implementation steps.
 
 ### Drain bench profile and downlinks
 

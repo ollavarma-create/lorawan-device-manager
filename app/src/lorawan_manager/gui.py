@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QProcess
-from PySide6.QtGui import QTextCursor
+from PySide6.QtGui import QCloseEvent, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -100,12 +100,16 @@ class BenchWindow(QWidget):
             self.build.setEnabled(True)
             self.status.setText(self.builder.errorString())
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         if self.settings.busy or self.builder.state() != QProcess.ProcessState.NotRunning:
             self.status.setText("Wait for the current operation to finish before closing.")
             event.ignore()
-        else:
-            super().closeEvent(event)
+            return
+        if self.decoder.state() != QProcess.ProcessState.NotRunning:
+            self.decoder.blockSignals(True)
+            self.decoder.kill()
+            self.decoder.waitForFinished(1000)
+        event.accept()
 
 
 def main():

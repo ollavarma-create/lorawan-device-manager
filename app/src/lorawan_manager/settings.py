@@ -2,6 +2,9 @@ import json
 import sys
 from uuid import UUID
 
+import keyring
+from keyring.errors import KeyringError
+
 from PySide6.QtCore import QProcess, QSettings, Qt
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
@@ -9,6 +12,9 @@ from PySide6.QtWidgets import (
 
 
 from .chirpstack import PROFILE_NAME, codec_script, downlink_payload
+
+
+KEYRING_SERVICE = "LoRaWAN Device Manager: ChirpStack"
 
 
 class SettingsDialog(QDialog):
@@ -41,6 +47,14 @@ class SettingsDialog(QDialog):
             "Paste the token here. A separate REST service is unnecessary.",
             secret=True,
         )
+        self.remember_token = QCheckBox("Remember API key")
+        self.remember_token.setToolTip(
+            "Store the key in the system credential store for this server, TLS setting and tenant. "
+            "Uncheck and apply to remove a saved key for this connection."
+        )
+        self.save_key = QPushButton("Apply API key preference")
+        self.save_key.clicked.connect(self.save_token)
+        form.addRow(self.remember_token, self.save_key)
         self.tls = QCheckBox("Use TLS")
         self.tls.setToolTip("Enable for a TLS-enabled gRPC endpoint trusted by this computer.")
         form.addRow(self.tls)
@@ -49,10 +63,10 @@ class SettingsDialog(QDialog):
         form.addRow(self.test_button)
 
         self.application = QComboBox()
-        self.application.setToolTip("The ChirpStack application that will contain the device.")
+        self.application.setToolTip("Application groups registered devices and their integrations. One application can contain devices with different profiles.")
         form.addRow("Application", self.application)
         self.profile = QComboBox()
-        self.profile.setToolTip("Select the device profile and codec appropriate for the firmware payload.")
+        self.profile.setToolTip("Each device uses a tenant-level device profile. The profile defines its LoRaWAN settings and payload codec.")
         form.addRow("Device profile", self.profile)
         self.check_button = QPushButton("Check selected profile")
         self.check_button.setToolTip("Checks the drain bench radio settings and the known v1 JavaScript codec.")
@@ -96,7 +110,7 @@ class SettingsDialog(QDialog):
             form, "OTA password", "The separate password used by ArduinoOTA to authenticate the updater.",
             secret=True,
         )
-        note = QLabel("Passwords and API keys stay in this session. USB provisioning will use them in a later version.")
+        note = QLabel("Wi-Fi and OTA passwords stay in this session. The API key can be remembered in the system credential store.")
         note.setWordWrap(True)
         form.addRow(note)
         close = QPushButton("Close")
@@ -127,6 +141,59 @@ class SettingsDialog(QDialog):
         self.process.finished.connect(self.show_catalog)
         self.process.errorOccurred.connect(self.process_error)
         self.update_actions()
+        self.token_scope = None
+        self.address.editingFinished.connect(self.refresh_token)
+        self.tenant.editingFinished.connect(self.refresh_token)
+        self.tls.toggled.connect(self.refresh_token)
+        self.refresh_token()
+
+    def credential_scope(self):
+        try:
+            tenant = str(UUID(self.tenant.text().strip()))
+        except ValueError:
+            return None
+        address = self.address.text().strip().lower()
+        if not address or "://" in address:
+            return None
+        return f"{'tls' if self.tls.isChecked() else 'plain'}|{address}|{tenant}"
+
+    def refresh_token(self):
+        scope = self.credential_scope()
+        if scope == self.token_scope:
+            return
+        self.token_scope = scope
+        self.token.clear()
+        self.remember_token.setChecked(False)
+        if scope:
+            try:
+                token = keyring.get_password(KEYRING_SERVICE, scope)
+            except KeyringError:
+                return
+            if token:
+                self.token.setText(token)
+                self.remember_token.setChecked(True)
+
+    def save_token(self):
+        scope = self.credential_scope()
+        if scope is None:
+            self.status.setText("Enter the server address and tenant UUID first.")
+            return
+        token = self.token.text().strip()
+        if self.remember_token.isChecked() and not token:
+            self.status.setText("Enter an API key to remember.")
+            return
+        try:
+            if self.remember_token.isChecked():
+                keyring.set_password(KEYRING_SERVICE, scope, token)
+            elif keyring.get_password(KEYRING_SERVICE, scope) is not None:
+                keyring.delete_password(KEYRING_SERVICE, scope)
+        except KeyringError:
+            self.status.setText("The system credential store could not save or remove the key. It is still available in this session.")
+            return
+        self.token_scope = scope
+        self.save_preferences()
+        self.status.setText("API key saved in the system credential store." if self.remember_token.isChecked()
+                            else "API key is kept only for this session.")
 
     @staticmethod
     def field(form, label, tooltip, secret=False):
@@ -153,7 +220,7 @@ class SettingsDialog(QDialog):
 
     def update_actions(self):
         for widget in (self.test_button, self.address, self.tenant, self.token, self.tls,
-                       self.application, self.profile):
+                       self.application, self.profile, self.save_key, self.remember_token):
             widget.setEnabled(not self.busy)
         self.check_button.setEnabled(not self.busy and bool(self.profile.currentData()))
         self.create_button.setEnabled(not self.busy and self.connected and self.can_create)
