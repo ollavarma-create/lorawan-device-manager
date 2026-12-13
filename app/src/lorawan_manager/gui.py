@@ -14,6 +14,7 @@ from .settings import SettingsDialog
 class BenchWindow(QWidget):
     def __init__(self, project: Path):
         super().__init__()
+        self.project = project
         self.binary = project / "firmware/.pio/build/drain_bench/firmware.bin"
         self.setWindowTitle("LoRaWAN Device Manager")
         self.resize(760, 500)
@@ -100,8 +101,8 @@ class BenchWindow(QWidget):
             self.status.setText(self.builder.errorString())
 
     def closeEvent(self, event):
-        if self.builder.state() != QProcess.ProcessState.NotRunning:
-            self.status.setText("Wait for the current build to finish before closing.")
+        if self.settings.busy or self.builder.state() != QProcess.ProcessState.NotRunning:
+            self.status.setText("Wait for the current operation to finish before closing.")
             event.ignore()
         else:
             super().closeEvent(event)

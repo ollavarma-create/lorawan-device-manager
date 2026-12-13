@@ -4,8 +4,11 @@ from uuid import UUID
 
 from PySide6.QtCore import QProcess, QSettings, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFormLayout, QLabel, QLineEdit, QPushButton,
+    QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
+
+
+from .chirpstack import PROFILE_NAME, codec_script, downlink_payload
 
 
 class SettingsDialog(QDialog):
@@ -13,13 +16,21 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(530)
-        form = QFormLayout(self)
+        self.resize(550, 630)
+        layout = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        layout.addWidget(scroll)
+        contents = QWidget()
+        scroll.setWidget(contents)
+        form = QFormLayout(contents)
         self.preferences = QSettings("LoRaWAN Device Manager", "Bench")
         self.address = self.field(
             form, "ChirpStack gRPC address",
-            "Enter host:port, for example chirpstack.local:8080. ChirpStack v4 includes gRPC. "
+            "Enter IP:port without http:// or https://, for example 192.168.1.10:8080. ChirpStack v4 includes gRPC. "
             "If using a reverse proxy, it must forward gRPC over HTTP/2.",
         )
+        self.address.setPlaceholderText("192.168.1.10:8080")
         self.tenant = self.field(
             form, "Tenant ID",
             "Open the tenant in ChirpStack and copy its UUID from the browser URL.",
@@ -43,10 +54,41 @@ class SettingsDialog(QDialog):
         self.profile = QComboBox()
         self.profile.setToolTip("Select the device profile and codec appropriate for the firmware payload.")
         form.addRow("Device profile", self.profile)
+        self.check_button = QPushButton("Check selected profile")
+        self.check_button.setToolTip("Checks the drain bench radio settings and the known v1 JavaScript codec.")
+        self.check_button.clicked.connect(self.check_profile)
+        form.addRow(self.check_button)
+        self.create_button = QPushButton("Create drain bench profile…")
+        self.create_button.setToolTip("Preview and confirm a new tenant profile with the tested JavaScript codec.")
+        self.create_button.clicked.connect(self.create_profile)
+        form.addRow(self.create_button)
+        copy_codec = QPushButton("Copy drain decoder")
+        copy_codec.setToolTip("Paste this decoder into Custom JavaScript in ChirpStack if creating the profile manually.")
+        copy_codec.clicked.connect(self.copy_codec)
+        form.addRow(copy_codec)
         self.status = QLabel("Create a tenant API key in ChirpStack to get started.")
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         form.addRow(self.status)
+
+        self.load_button = QPushButton("Load devices for downlink")
+        self.load_button.setToolTip("Lists registered devices in the selected application that use the verified profile.")
+        self.load_button.clicked.connect(self.load_devices)
+        form.addRow(self.load_button)
+        self.device = QComboBox()
+        form.addRow("Downlink device", self.device)
+        self.command = QComboBox()
+        self.command.addItem("Change transmit interval", "interval")
+        self.command.addItem("Start Wi-Fi OTA mode", "ota")
+        form.addRow("Command", self.command)
+        self.value = QSpinBox()
+        form.addRow("Command value", self.value)
+        self.command.currentIndexChanged.connect(self.update_command_value)
+        self.update_command_value()
+        self.queue_button = QPushButton("Queue downlink…")
+        self.queue_button.setToolTip("Queues a command on fPort 1. The device receives it after a later uplink.")
+        self.queue_button.clicked.connect(self.queue_downlink)
+        form.addRow(self.queue_button)
 
         self.ssid = self.field(form, "OTA Wi-Fi SSID", "The existing Wi-Fi network the ESP32 joins during an update.")
         self.wifi_password = self.field(form, "Wi-Fi password", "The password for that Wi-Fi network.", secret=True)
@@ -59,7 +101,7 @@ class SettingsDialog(QDialog):
         form.addRow(note)
         close = QPushButton("Close")
         close.clicked.connect(self.close)
-        form.addRow(close)
+        layout.addWidget(close)
 
         self.address.setText(self.preferences.value("address", ""))
         self.tenant.setText(self.preferences.value("tenant", ""))
@@ -70,10 +112,21 @@ class SettingsDialog(QDialog):
         self.tls.toggled.connect(self.clear_catalog)
         self.finished.connect(self.save_preferences)
 
+        self.connected = False
+        self.compatible = False
+        self.can_create = False
+        self.busy = False
+        self.operation = None
+        self.profile.currentIndexChanged.connect(self.profile_changed)
+        self.application.currentIndexChanged.connect(self.clear_devices)
+        self.device.currentIndexChanged.connect(self.update_actions)
+
         self.process = QProcess(self)
+        self.process.setWorkingDirectory(str(parent.project))
         self.process.started.connect(self.send_request)
         self.process.finished.connect(self.show_catalog)
         self.process.errorOccurred.connect(self.process_error)
+        self.update_actions()
 
     @staticmethod
     def field(form, label, tooltip, secret=False):
@@ -86,8 +139,10 @@ class SettingsDialog(QDialog):
         return field
 
     def clear_catalog(self):
+        self.connected = False
         self.application.clear()
         self.profile.clear()
+        self.profile_changed()
         self.status.setText("Test the connection to load applications and device profiles.")
 
     def save_preferences(self):
@@ -96,12 +151,88 @@ class SettingsDialog(QDialog):
         self.preferences.setValue("ssid", self.ssid.text())
         self.preferences.setValue("tls", self.tls.isChecked())
 
-    def set_connection_fields_enabled(self, enabled):
-        for widget in (self.test_button, self.address, self.tenant, self.token, self.tls):
-            widget.setEnabled(enabled)
+    def update_actions(self):
+        for widget in (self.test_button, self.address, self.tenant, self.token, self.tls,
+                       self.application, self.profile):
+            widget.setEnabled(not self.busy)
+        self.check_button.setEnabled(not self.busy and bool(self.profile.currentData()))
+        self.create_button.setEnabled(not self.busy and self.connected and self.can_create)
+        self.load_button.setEnabled(not self.busy and self.compatible and bool(self.application.currentData()))
+        self.device.setEnabled(not self.busy)
+        self.queue_button.setEnabled(not self.busy and self.compatible and bool(self.device.currentData()))
+
+    def profile_changed(self):
+        self.compatible = False
+        self.can_create = not self.profile.currentData()
+        self.clear_devices()
+        if self.profile.currentData() and not self.busy:
+            self.status.setText("Check the selected profile before use.")
+
+    def clear_devices(self):
+        self.device.clear()
+        self.update_actions()
+
+    def update_command_value(self):
+        if self.command.currentData() == "interval":
+            self.value.setRange(60, 65535)
+            self.value.setValue(60)
+            self.value.setSuffix(" s")
+            self.value.setToolTip("The sleep interval is stored by the device. It is encoded as two bytes.")
+        else:
+            self.value.setRange(1, 255)
+            self.value.setValue(5)
+            self.value.setSuffix(" min")
+            self.value.setToolTip("Time the device allows for Wi-Fi OTA after its next wake following receipt.")
 
     def test_connection(self):
         self.clear_catalog()
+        self.start_operation("catalog")
+
+    def check_profile(self):
+        self.clear_devices()
+        self.compatible = False
+        self.can_create = False
+        self.start_operation("check", profile=self.profile.currentData())
+
+    def create_profile(self):
+        message = (
+            f"Create {PROFILE_NAME} in this tenant?\n\n"
+            "EU868 · OTAA · Class A · LoRaWAN 1.0.4 · RP002-1.0.3\n"
+            "Expected uplink interval: 60 s\n"
+            "JavaScript codec: 00 32 → dry, 01 32 → wet (both 50% battery)"
+        )
+        if QMessageBox.question(self, "Create device profile", message,
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.start_operation("create")
+
+    def copy_codec(self):
+        try:
+            QApplication.clipboard().setText(codec_script())
+        except OSError:
+            self.status.setText("Could not read the bundled drain decoder.")
+        else:
+            self.status.setText("Drain decoder copied.")
+
+    def load_devices(self):
+        self.clear_devices()
+        self.start_operation("devices", profile=self.profile.currentData(),
+                             application=self.application.currentData())
+
+    def queue_downlink(self):
+        command, value = self.command.currentData(), self.value.value()
+        payload = downlink_payload(command, value).hex(" ").upper()
+        message = (f"Queue {self.command.currentText()} for {self.device.currentText()}?\n"
+                   f"fPort 1 · {payload}\n\n"
+                   "Delivery can occur after a later uplink. Existing queue items are preserved.")
+        if QMessageBox.question(self, "Queue downlink", message,
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.start_operation("enqueue", profile=self.profile.currentData(),
+                                 application=self.application.currentData(), dev_eui=self.device.currentData(),
+                                 command=command, value=value)
+
+    def start_operation(self, operation, **options):
         address = self.address.text().strip()
         token = self.token.text().strip()
         try:
@@ -112,8 +243,11 @@ class SettingsDialog(QDialog):
         if not address or "://" in address or not token:
             self.status.setText("Enter the gRPC address as host:port and paste a tenant API key.")
             return
-        self.request = dict(address=address, tenant=tenant, token=token, tls=self.tls.isChecked())
-        self.set_connection_fields_enabled(False)
+        self.operation = operation
+        self.request = dict(address=address, tenant=tenant, token=token, tls=self.tls.isChecked(),
+                            operation=operation, **options)
+        self.busy = True
+        self.update_actions()
         self.status.setText("Contacting ChirpStack…")
         self.process.start(sys.executable, ["-m", "lorawan_manager.chirpstack"])
 
@@ -125,11 +259,13 @@ class SettingsDialog(QDialog):
     def process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
             self.request = None
-            self.set_connection_fields_enabled(True)
+            self.busy = False
+            self.update_actions()
             self.status.setText("Could not start the connection test.")
 
     def show_catalog(self, code, exit_status):
-        self.set_connection_fields_enabled(True)
+        self.busy = False
+        self.update_actions()
         output = bytes(self.process.readAllStandardOutput())
         if code != 0 or exit_status != QProcess.ExitStatus.NormalExit:
             self.status.setText("Connection test failed. Reinstall the app with its GUI dependencies.")
@@ -149,10 +285,37 @@ class SettingsDialog(QDialog):
             }.get(result["error"], "Check the tenant and gRPC endpoint.")
             self.status.setText(f"ChirpStack returned {result['error']}. {hint}")
             return
-        for combo, key in ((self.application, "applications"), (self.profile, "profiles")):
-            for name, identifier in result[key]:
-                combo.addItem(name, identifier)
-        self.status.setText(
-            f"Connected. Found {self.application.count()} applications and "
-            f"{self.profile.count()} device profiles."
-        )
+        if "message" in result:
+            self.status.setText(result["message"])
+            return
+        if self.operation == "catalog":
+            self.connected = True
+            for combo, key in ((self.application, "applications"), (self.profile, "profiles")):
+                combo.addItem("Select…", None)
+                for name, identifier in result[key]:
+                    combo.addItem(name, identifier)
+            self.status.setText(
+                f"Connected. Found {len(result['applications'])} applications and "
+                f"{len(result['profiles'])} device profiles."
+            )
+        elif self.operation == "check":
+            self.compatible = result["compatible"]
+            self.can_create = not self.compatible
+            self.status.setText(result["reason"])
+        elif self.operation == "create":
+            index = self.profile.findData(result["profile"])
+            if index < 0:
+                self.profile.addItem(PROFILE_NAME, result["profile"])
+                index = self.profile.count() - 1
+            self.profile.setCurrentIndex(index)
+            self.compatible = True
+            self.can_create = False
+            self.status.setText("Compatible profile selected." if result["reused"] else "Bench profile created and selected.")
+        elif self.operation == "devices":
+            self.device.addItem("Select…", None)
+            for name, identifier in result["devices"]:
+                self.device.addItem(f"{name} ({identifier})", identifier)
+            self.status.setText(f"Found {len(result['devices'])} matching registered devices.")
+        elif self.operation == "enqueue":
+            self.status.setText(f"Queued ({result['queue_id']}). Waiting for delivery and device verification.")
+        self.update_actions()

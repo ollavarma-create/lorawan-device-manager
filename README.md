@@ -81,6 +81,19 @@ Open **Settings**. In ChirpStack v4, open the target tenant, select **API Keys**
 
 Enter the existing Wi-Fi network's SSID, Wi-Fi password, and separate OTA password for later provisioning. The app remembers the address, tenant ID, TLS preference and SSID locally. Secrets stay in the current session. This settings screen reads the ChirpStack catalog. Device registration and USB configuration are separate implementation steps.
 
+### Drain bench profile and downlinks
+
+Use **Check selected profile** to compare the radio settings and JavaScript codec with the drain bench template. A different script is reported as unverified. **Create drain bench profile…** previews the template and asks for confirmation before writing it to the tenant. A matching existing profile with the template name is reused. For manual setup, **Copy drain decoder** copies the code for ChirpStack's Custom JavaScript codec.
+
+After the device is registered with the compatible profile, select its application, click **Load devices for downlink**, and select the device by name and DevEUI. The app asks for confirmation and adds an unconfirmed fPort 1 item to the existing ChirpStack queue.
+
+| Command | Payload | Expected device behavior |
+|---|---|---|
+| Change transmit interval | `01 HH LL`, big-endian seconds, 60–65,535 | Stores the new interval on the device. For 60 seconds use `01 00 3C`. |
+| Start Wi-Fi OTA mode | `02 MM`, 1–255 minutes | Enters OTA mode on the wake after receiving the command. For 5 minutes use `02 05`. Configure Wi-Fi on the device first. |
+
+Queue acceptance is separate from delivery and execution. The profile's 60-second expected uplink interval is a server-side expectation. A downlink changes the device's sleep interval.
+
 ## NVS and application settings
 
 The existing drain firmware stores the transmit interval, JoinEUI, and AppKey in NVS. The first adaptation adds serial provisioning, Wi-Fi and OTA settings, and pin selection. Show configuration status without exposing secrets in logs.

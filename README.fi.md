@@ -81,6 +81,19 @@ Avaa **Settings**. Avaa ChirpStack v4:n käyttöliittymässä käytettävä tena
 
 Syötä OTA:ta varten olemassa olevan Wi-Fi-verkon nimi ja salasana sekä erillinen OTA-salasana. Osoite, tenantin UUID, TLS-valinta ja verkon nimi muistetaan paikallisesti. Salaisuudet säilyvät istunnon ajan. Tämä näkymä lukee ChirpStackin tiedot. Laitteen rekisteröinti ja USB-asetusten kirjoittaminen toteutetaan erikseen.
 
+### Salaojan pöytäprofiili ja downlink-komennot
+
+**Check selected profile** vertaa radion asetuksia ja JavaScript-dekooderia salaojan pöytätestimalliin. Jos dekooderi poikkeaa mallista, yhteensopivuutta ei vahvisteta. **Create drain bench profile…** näyttää mallin ja pyytää vahvistuksen ennen tallennusta tenantille. Jos samanniminen ja yhteensopiva profiili löytyy, sovellus käyttää sitä. Käsin luotaessa **Copy drain decoder** kopioi koodin ChirpStackin Custom JavaScript -kenttään.
+
+Kun laite on rekisteröity yhteensopivalla profiililla, valitse sovellus, paina **Load devices for downlink** ja valitse laite nimen ja DevEUI:n perusteella. Sovellus pyytää vahvistuksen ja lisää kuittaamattoman fPort 1 -komennon nykyiseen ChirpStack-jonoon.
+
+| Komento | Payload | Laitteen toiminta |
+|---|---|---|
+| Lähetysvälin muutos | `01 HH LL`, big-endian, 60–65 535 sekuntia | Tallentaa uuden välin laitteelle. 60 sekuntia on `01 00 3C`. |
+| Wi-Fi-OTA-tilan avaus | `02 MM`, 1–255 minuuttia | Avaa OTA-tilan vastaanottoa seuraavalla heräämisellä. 5 minuuttia on `02 05`. Määritä ensin Wi-Fi-asetukset laitteelle. |
+
+Jonotus, toimitus ja toteutuminen ovat eri vaiheita. Profiilin 60 sekunnin odotettu uplink-väli on palvelimen käyttämä oletus. Downlink muuttaa laitteen omaa lepoväliä.
+
 ## Asetukset ja tunnisteet
 
 NVS-kenttien nimet alla ovat ehdotus. Nykyinen salaojafirmware tukee jo lähetysvälin, JoinEUI:n ja AppKeyn tallentamista. Sarjaportin asetusprotokolla, Wi-Fi- ja OTA-asetukset sekä GPIO-valinnat kuuluvat ensimmäiseen sovitukseen. Protokolla näyttää asetusten tilan paljastamatta salasanoja tai avaimia lokissa.
