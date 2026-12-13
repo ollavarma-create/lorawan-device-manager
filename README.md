@@ -1,93 +1,97 @@
 # LoRaWAN Device Manager
 
-Provision and update ESP32 LoRaWAN devices with ChirpStack, USB setup, and Wi-Fi OTA.
+English · [Suomi](README.fi.md)
 
-Ensimmäinen toteutussuunnitelma ESP32-pohjaisten LoRaWAN-laitteiden käyttöönottoon ja ylläpitoon ChirpStack v4:ssä. Ensimmäinen kohde on salaoja-anturin pöytäprototyyppi, jolla todennetaan koko ketju USB-asennuksesta OTA-päivitykseen.
+Provision and update ESP32 LoRaWAN devices with ChirpStack v4, USB setup, and Wi-Fi OTA. This is the initial implementation plan. The first target is a bench prototype of the foundation drain sensor.
 
-## Repositorion rakenne
+## Documentation languages
 
-| Polku | Sisältö |
+English is the primary language for development, including code comments, tests, and technical investigations. The README and user guides are maintained as separate English and Finnish documents. The guides will live at `docs/user-guide.md` and `docs/user-guide.fi.md` once the first workflow is available.
+
+## Repository structure
+
+| Path | Purpose |
 |---|---|
-| `app/pyproject.toml` | Python-paketti, CLI- ja GUI-käynnistyspisteet sekä valinnainen PySide6-riippuvuus. |
-| `app/src/lorawan_manager/core/` | Yhteinen käyttöönotto-, PlatformIO-, USB-, ChirpStack- ja OTA-logiikka. |
-| `app/src/lorawan_manager/cli.py` | Komentorivityökalu kehitykseen ja automatisointiin. |
-| `app/src/lorawan_manager/gui/` | Qt Widgets -käyttöliittymä. Ohjattu asennus, työn eteneminen, loki ja kenttäkohtaiset työkaluvihjeet. |
-| `firmware/` | PlatformIO-projekti, build-kohteet, mittausajurit, sarjaportin asetusprotokolla, NVS ja Wi-Fi-OTA. |
-| `profiles/` | Kortti- ja laitemallit, suositellut pinnit ja tuetut payload-versiot. |
-| `payloads/` | Versioidut tavuformaatit, ChirpStack-koodekit ja testivektorit. |
-| `tests/` | Sovelluksen, koodekkien ja keskeytyneen käyttöönoton testit. |
-| `.github/workflows/` | Firmwarebuildit ja testit pull requesteille. |
-| `LICENSE` | Projektin oma koodi MIT-lisenssillä. |
+| `app/pyproject.toml` | Python package, CLI and GUI entry points, and optional PySide6 dependency. |
+| `app/src/lorawan_manager/core/` | Shared provisioning, PlatformIO, USB, ChirpStack, and OTA logic. |
+| `app/src/lorawan_manager/cli.py` | Command-line interface for development and automation. |
+| `app/src/lorawan_manager/gui/` | Qt Widgets setup wizard, progress, logs, and field-level tooltips. |
+| `firmware/` | PlatformIO targets, sensor drivers, serial provisioning, NVS, and Wi-Fi OTA. |
+| `profiles/` | Board and device profiles, recommended pins, and supported payload versions. |
+| `payloads/` | Versioned byte layouts, ChirpStack codecs, and test vectors. |
+| `tests/` | Application, codec, and provisioning recovery tests. |
+| `.github/workflows/` | Firmware builds and tests for pull requests. |
+| `LICENSE` | MIT license for the project's own code. |
 
-CLI ja GUI kutsuvat samoja Python-toimintoja. GUI ajaa käännökset ja siirrot taustalla ja näyttää etenemisen sekä virheet. Sovellus asentaa kiinnitetyn PlatformIO Core -version omaan Python-virtuaaliympäristöönsä ja lataa build-kohteen tarvitsemat työkalut ja kirjastot. Ensimmäinen build käyttää salaojaprojektin `esp32dev`-asetusta pohjana.
+The CLI and GUI use the same Python functions. The GUI runs builds and transfers in the background. The app installs a pinned PlatformIO Core version in its own Python virtual environment and fetches the tools and libraries required by each target. Start with the drain sensor's `esp32dev` configuration.
 
-Tavoitteena on yksi sovellusbinääri per yhteensopiva build-kohde. Kohteen määrittävät muun muassa ESP32-perhe, flash-koko, osiointi ja mukaan käännetyt ajurit. Laitemalli, ajurin valinta tuettujen ajurien joukosta ja sallitut GPIO-asetukset tulevat NVS:stä. Binäärin mukana pidetään tieto build-kohteesta, firmwareversiosta ja tuetuista NVS- ja payload-versioista.
+Build one application binary per compatible target. Target compatibility depends on the ESP32 family, flash layout and size, and compiled drivers. NVS selects the device profile and supported pin overrides. Record the build target, firmware version, and supported NVS and payload versions with each binary.
 
-## Salaoja-anturin pöytätesti
+## Foundation drain sensor bench test
 
-Tarvitaan USB-virtainen ESP32-WROOM-32D-kehityskortti, RFM95W 868 MHz -radio antenneineen ja kytkin tai hyppylanka. GPIO27 ehdotetaan vesitilan tuloksi ja tarkistetaan, että se on vapaa valitussa radio- ja korttiprofiilissa. Pöytätestissä GPIO27 käyttää ylösvetoa ja kytkin yhdistää sen maahan. Avoin kytkin vastaa kuivaa, suljettu märkää. Elektrodin heräte jätetään irti. Varsinaisen elektrodikytkennän logiikka ja akkumittaus validoidaan erikseen ennen kenttätestiä.
+Use a USB-powered ESP32-WROOM-32D development board, an 868 MHz RFM95W with an antenna, and a switch or jumper. Check that GPIO27 is free in the board and radio profile. Configure it as an input with a pull-up and connect the switch between GPIO27 and ground. Open means dry and closed means wet. Leave the electrode excitation pin disconnected. Validate the electrode circuit and battery measurement separately before a field trial.
 
-Säilytetään ensimmäisessä testissä salaojaprojektin kaksitavuinen payload. Ensimmäinen tavu on vesitila ja toisessa käytetään kiinteää, dokumentoitua akkutestin arvoa. Esimerkkivektorit ovat `00 32` (kuiva) ja `01 32` (märkä). Molempien akkuarvo 50 % on simuloitu.
+Keep the two-byte drain sensor payload. Byte 0 is the water state. Byte 1 is a fixed simulated battery reading. The starting vectors are `00 32` for dry and `01 32` for wet, both with a simulated 50% battery value.
 
-| Vaihe | Hyväksymisehto |
+| Step | Acceptance criterion |
 |---|---|
-| Käännös ja USB | Sovellus asentaa käännösympäristön, rakentaa firmwaren, ohjelmoi kortin ja lukee DevEUI:n. |
-| Käyttöönotto | Laitekohtaiset asetukset ovat NVS:ssä. Laite näkyy valitussa ChirpStackin testisovelluksessa, liittyy OTAA:lla ja lähettää ensimmäisen uplinkin. |
-| Uplink | Molemmat kytkimen asennot tuottavat odotetut raakatavut ja dekoodatun `water`-arvon. Näytetään myös viimeisimmän uplinkin aika. MQTT-tarkistus Home Assistantiin on valinnainen. |
-| Downlink | ChirpStack hyväksyy lähetysvälin muutoksen jonoon. Käyttöönotto todennetaan laitteen ilmoittamasta asetuksesta tai seuraavien lähetysten ajoituksesta. Testataan myös uudelleenkäynnistyksen jälkeen. |
-| OTA | Downlink avaa Wi-Fi-huoltotilan. Sovellus tarkistaa build-kohteen ja sovellusosion koon, siirtää binäärin ja todentaa uuden firmwareversion sekä seuraavan uplinkin samalla DevEUI:lla. Asetukset säilyvät. |
+| Build and USB | The app installs the toolchain, builds and flashes the firmware, and reads the DevEUI. |
+| Provisioning | Device settings are stored in NVS. The device appears in the selected ChirpStack test application, joins via OTAA, and sends an uplink. |
+| Uplink | Both switch positions produce the expected raw bytes and decoded `water` value. The latest uplink time is visible. MQTT verification in Home Assistant is optional. |
+| Downlink | ChirpStack accepts an interval change into its queue. Device status or later uplink timing confirms the change. Verify that the interval survives reboot. |
+| OTA | A downlink opens Wi-Fi maintenance mode. The app checks target compatibility and partition size, uploads the binary, and verifies the new firmware version and a fresh uplink under the same DevEUI. Settings are retained. |
 
-## Asetukset ja tunnisteet
+## NVS and application settings
 
-NVS-kenttien nimet alla ovat ehdotus. Nykyinen salaojafirmware tukee jo lähetysvälin, JoinEUI:n ja AppKeyn tallentamista. Sarjaportin asetusprotokolla, Wi-Fi- ja OTA-asetukset sekä GPIO-valinnat kuuluvat ensimmäiseen sovitukseen. Protokolla näyttää asetusten tilan paljastamatta salasanoja tai avaimia lokissa.
+The existing drain firmware stores the transmit interval, JoinEUI, and AppKey in NVS. The first adaptation adds serial provisioning, Wi-Fi and OTA settings, and pin selection. Show configuration status without exposing secrets in logs.
 
-| NVS-tieto | Käyttö |
+| NVS setting | Purpose |
 |---|---|
-| Asetusversion numero | Firmware validoi asetukset ja siirtää tunnetun vanhan version tarvittaessa uuteen rakenteeseen. |
-| Laitemalli ja sallitut pinniylikirjoitukset | Valitsevat tuetun mittausajurin ja pinnit. Päällekkäiset varaukset sekä pinnin sopivuus tulo- tai lähtökäyttöön tarkistetaan. |
-| JoinEUI ja AppKey | OTAA-liittymisen asetukset. Uudelle laitteelle luodaan yksilöllinen AppKey. LoRaWAN 1.0.x:n AppKey tallennetaan ChirpStack v4:n gRPC-rajapinnassa kenttään `nwk_key`. |
-| Lähetysväli sekunteina | Aloitusarvo profiilista. Downlinkillä tehty muutos tallennetaan uudelleenkäynnistyksiä varten. |
-| OTA käytössä, Wi-Fi-verkon nimi ja salasana sekä erillinen OTA-salasana | ESP32 liittyy huollon ajaksi olemassa olevaan Wi-Fi-verkkoon. |
-| LoRaWAN-kirjaston pysyvä liittymistila | Firmware ylläpitää DevNonce-tilaa. Tavallinen OTA ja asetusten muokkaus säilyttävät sen. Laitteen uudelleenkäynnistys voi edellyttää uutta liittymistä, vaikka laskuri säilyy. |
+| Configuration schema version | Validates settings and allows migration from known older schemas. |
+| Device profile and pin overrides | Selects compiled drivers and validated pins. Check for conflicts and input or output capability. |
+| JoinEUI and AppKey | OTAA credentials. Generate an individual AppKey for each new device. For LoRaWAN 1.0.x, supply it as `nwk_key` to the ChirpStack v4 gRPC API. |
+| Transmit interval in seconds | Defaults to the device profile value. Persist downlink changes across reboot. |
+| OTA enable flag, Wi-Fi SSID and password, and separate OTA password | Connects the ESP32 to the specified Wi-Fi network during maintenance. |
+| Persistent LoRaWAN join state | Preserve DevNonce state through ordinary OTA and configuration changes, even when a reboot requires a new join. |
 
-DevEUI luetaan laitteelta. Kun firmware johtaa sen ESP32:n MAC-osoitteesta, sitä ei tarvitse syöttää eikä tallentaa erillisenä asetuksena. Hallintasovellus tarvitsee lisäksi ChirpStackin gRPC-osoitteen ja tenantin API-avaimen. Avaimen ja päivityksessä tarvittavan OTA-salasanan voi tallettaa käyttöjärjestelmän avainsäilöön. ChirpStackin sovellus ja laiteprofiili haetaan rajapinnasta. Laiteprofiilin koodekki tarkistetaan payload-version ja testivektorien avulla. Vieras koodekki merkitään varmistamattomaksi, jos yhteensopivuutta ei pystytä osoittamaan.
+Read the DevEUI from the firmware. A MAC-derived DevEUI requires no separate NVS setting. The desktop app needs the ChirpStack gRPC address and tenant API key. The OS credential store can hold the API key and OTA password. List applications and device profiles through the API. Check the codec against the declared payload version and test vectors. Show an unverified status when compatibility cannot be established.
 
-## Ohjattu käyttöönotto ja työkaluvihjeet
+## Setup wizard and tooltips
 
-1. **Testaa ChirpStack-yhteys.** Yritä hakea avaimella näkyvät sovellukset ja laiteprofiilit.
-2. **Tunnista laite USB:llä.** Valitse sarjaportti tarvittaessa ja lue DevEUI, kun yhteensopiva firmware on käynnissä.
-3. **Valitse laitemalli ja ChirpStack-kohde.** Näytä suositellut pinnit ja dekooderin yhteensopivuus. Kysy OTA-asetukset, jos OTA otetaan käyttöön.
-4. **Ohjelmoi ja rekisteröi.** Kirjoita laiteasetukset USB:n kautta ja rekisteröi sama DevEUI ja AppKey ChirpStackiin ennen ensimmäistä liittymistä. Jos työ keskeytyy, jatka samalla avaimella ja osoita, kumpi vaihe puuttuu.
-5. **Odota ensimmäistä uplinkia.** Näytä erikseen, kun laite on rekisteröity, liittynyt verkkoon ja lähettänyt ensimmäisen mittauksen. Erota downlinkin jonotus asetuksen todennetusta käyttöönotosta.
+1. Test the ChirpStack connection and list accessible applications and device profiles.
+2. Select the USB serial port and identify the device once compatible firmware is running.
+3. Select the device and ChirpStack profiles. Review the pin suggestions and codec compatibility, and enter Wi-Fi details if OTA is enabled.
+4. Flash and provision the device. Configure the same DevEUI and AppKey in ChirpStack before the first join. If setup is interrupted, show the incomplete step and reuse the same credentials when resuming.
+5. Verify the first uplink. Show registration, network join, and first measurement separately. Report queued downlinks separately from changes verified on the device.
 
-Työkaluvihjeet noudattavat Ouman EH203 -sovelluksen periaatetta. Kentän vieressä kerrotaan, mitä asetus tekee ja mistä arvo tulee. Etenemisen estävä syy näytetään myös suoraan näkymässä.
+Following the Ouman EH203 application pattern, each tooltip explains what a setting does and where its value comes from. Show blocking errors directly in the wizard.
 
-| Kohta | Työkaluvihje |
+| Field or status | Example tooltip |
 |---|---|
-| ChirpStackin osoite | Anna gRPC-palvelimen osoite ja portti. Testiyhteys näyttää, mitä sovelluksia API-avaimella voi käyttää. |
-| API-avain | Luo avain ChirpStackissa käytettävän tenantin alle. Hallintasovellus käyttää sitä laiterekisteriin ja downlink-jonoon. |
-| DevEUI | Laitteen LoRaWAN-tunniste. Sovellus lukee sen ESP32:lta USB:n kautta. |
-| AppKey | Laitteen salainen liittymisavain. Sama avain kirjoitetaan ESP32:lle ja ChirpStackiin. |
-| Laiteprofiili | Määrittää LoRaWAN-asetukset ja dekooderin. Dekooderin pitää ymmärtää firmwaren lähettämä payload-versio. |
-| GPIO27 | Pöytätestissä avoin kytkin tarkoittaa kuivaa. Kytkin GPIO27:n ja maan välissä tarkoittaa märkää. |
-| OTA:n Wi-Fi-verkko | Verkko, johon ESP32 liittyy päivitystä varten. Tietokoneelta pitää olla yhteys laitteeseen tässä verkossa. |
-| OTA-salasana | Varmistaa päivityksen lähettäjän. Tämä on laitteen OTA-asetus, Wi-Fi-verkolla on oma salasanansa. |
-| Downlink jonossa | Nukkuva Class A -laite voi vastaanottaa komennon seuraavan uplinkin jälkeen. Jonossa näkyvä komento odottaa vielä toimitusta. |
+| ChirpStack address | Enter the gRPC host and port. The connection test lists the applications this API key can access. |
+| API key | Create a key under the selected tenant in ChirpStack. The app uses it for device registration and the downlink queue. |
+| DevEUI | The device's LoRaWAN identifier. The app reads it from the ESP32 over USB. |
+| AppKey | The device's secret join key. The ESP32 and ChirpStack use the same value. |
+| Device profile | Defines LoRaWAN settings and the codec. The codec must support the firmware's payload version. |
+| GPIO27 | In the bench test, an open switch means dry. Closing the switch connects GPIO27 to ground and reports wet. |
+| OTA Wi-Fi network | The ESP32 joins this network during the update. The computer must be able to reach it there. |
+| OTA password | Authenticates the updater. Enter the Wi-Fi network password in its own field. |
+| Downlink queued | A sleeping Class A device can receive the command after its next uplink. A queued command is still awaiting delivery. |
 
-### DevNonce-virheen ohje
+### DevNonce troubleshooting
 
-Kun ChirpStack kertoo, että DevNonce on jo käytetty, näytä palvelimen ilmoittama syy ja pyydä tarkistamaan DevEUI sekä se, tyhjennettiinkö NVS USB-asennuksessa. Varoita koko flashin tyhjennyksestä etukäteen, koska laitteen laskuri ja palvelimen historia voivat sen jälkeen erota. Jos palautustoiminto lisätään, se kohdistetaan varmennettuun DevEUI:hin ja vahvistetaan erikseen. Downlink-jonon tyhjennys, laitteen aktivointitila ja DevNonce-historian tyhjennys ovat eri toimintoja.
+When ChirpStack reports that a DevNonce was already used, show that reason and help the user verify the DevEUI and whether USB flashing erased NVS. Flag a full flash erase before it runs. If a DevNonce history reset is added, scope it to the verified DevEUI and require separate confirmation. Keep DevNonce history, device activation, and the downlink queue distinct in the interface.
 
-## Toteutusjärjestys
+## Implementation order
 
-1. Käännä nykyinen salaojafirmware toistettavasti ja testaa sen dekooderi molemmilla kytkintiloilla.
-2. Toteuta paikallinen käännös, USB-asetukset ja ChirpStack-rekisteröinti CLI:llä. Kytke sama työnkulku Qt-näkymään.
-3. Todenna downlink, OTA ja asetusten säilyminen samalla pöytälaitteella.
-4. Laajenna ensimmäiseen I²C-anturiin, esimerkiksi MCP9808:aan. Testaa desimaalilämpötila omalla payload-versiollaan ennen BME280- ja AHT20 + BMP280 -profiileja.
+1. Build the existing drain firmware reproducibly and test the decoder with both switch states.
+2. Implement local builds, USB provisioning, and ChirpStack registration in the CLI. Reuse those operations in Qt.
+3. Verify downlink, OTA, and settings retention on the same bench device.
+4. Add an I²C profile such as MCP9808. Verify decimal temperature with a versioned payload before adding BME280 and AHT20 + BMP280 profiles.
 
-## Lähtöaineisto
+## References
 
-- [Salaoja-anturin firmware ja dekooderi](https://github.com/ollavarma-create/lorawan-foundation-drain-sensor)
-- [BME280-ulkoanturin firmware ja OTA-ohje](https://github.com/ollavarma-create/lorawan-environment-sensor)
-- [ChirpStack v4:n gRPC-rajapinta](https://www.chirpstack.io/docs/chirpstack/api/grpc.html)
-- Aiemmista asennusmuistiinpanoista poimitaan Pi 5:n ja WM1302:n yhdyskäytävädiagnostiikka, MQTT-ketjun tarkistusjärjestys sekä USB- ja OTA-virheiden ratkaisut tilanteeseen sopiviksi ohjeiksi.
+- [Foundation drain sensor firmware and codec](https://github.com/ollavarma-create/lorawan-foundation-drain-sensor)
+- [BME280 environment sensor firmware and OTA guide](https://github.com/ollavarma-create/lorawan-environment-sensor)
+- [ChirpStack v4 gRPC API](https://www.chirpstack.io/docs/chirpstack/api/grpc.html)
+- Use the earlier setup notes as background for Pi 5 and WM1302 diagnostics, MQTT troubleshooting, and USB and OTA recovery.
