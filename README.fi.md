@@ -27,6 +27,17 @@ CLI ja GUI kutsuvat samoja Python-toimintoja. GUI ajaa käännökset ja siirrot 
 
 Tavoitteena on yksi sovellusbinääri per yhteensopiva build-kohde. Kohteen määrittävät muun muassa ESP32-perhe, flash-koko, osiointi ja mukaan käännetyt ajurit. Laitemalli, ajurin valinta tuettujen ajurien joukosta ja sallitut GPIO-asetukset tulevat NVS:stä. Binäärin mukana pidetään tieto build-kohteesta, firmwareversiosta ja tuetuista NVS- ja payload-versioista.
 
+## Tuodun firmwaren käännös ja testit
+
+Firmware tuotiin [salaoja-anturin repositorion commitista `890d4b3`](https://github.com/ollavarma-create/lorawan-foundation-drain-sensor/tree/890d4b34fb9b135dcbd34c697629ca5ac21b0bcd). Aja seuraavat komennot repositorion juuresta, kun PlatformIO Core 6.1.18 ja Node.js ovat käytettävissä:
+
+```sh
+pio run --project-dir firmware --environment esp32dev
+node --test tests/drain-decoder.test.cjs
+```
+
+Käännös tuottaa tiedoston `firmware/.pio/build/esp32dev/firmware.bin`. Käännös onnistuu myös tunnusten paikkamerkeillä. Kopioi ennen pöytälaitteen ohjelmointia `firmware/src/secrets.example.h` tiedostoksi `firmware/src/secrets.local.h` ja määritä paikalliset tunnukset. Prototyypin elektrodikytkennässä ja akkumittauksessa on tunnettuja puutteita.
+
 ## Salaoja-anturin pöytätesti
 
 Tarvitaan USB-virtainen ESP32-WROOM-32D-kehityskortti, RFM95W 868 MHz -radio antenneineen ja kytkin tai hyppylanka. GPIO27 ehdotetaan vesitilan tuloksi ja tarkistetaan, että se on vapaa valitussa radio- ja korttiprofiilissa. Pöytätestissä GPIO27 käyttää ylösvetoa ja kytkin yhdistää sen maahan. Avoin kytkin vastaa kuivaa, suljettu märkää. Elektrodin heräte jätetään irti. Varsinaisen elektrodikytkennän logiikka ja akkumittaus validoidaan erikseen ennen kenttätestiä.
