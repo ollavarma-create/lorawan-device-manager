@@ -54,9 +54,11 @@ Säilytetään ensimmäisessä testissä salaojaprojektin kaksitavuinen payload.
 
 ## Pöytätestin simulaattori
 
-Aja repositorion juuressa, kun Python ja Node.js ovat käytettävissä:
+Kun Git, Python ja Node.js ovat käytettävissä, kloonaa repositorio ja käynnistä simulaattori:
 
 ```sh
+git clone https://github.com/ollavarma-create/lorawan-device-manager.git
+cd lorawan-device-manager
 python -m venv .venv
 .venv/bin/python -m pip install -e 'app[gui]'
 .venv/bin/lorawan-manager-gui
