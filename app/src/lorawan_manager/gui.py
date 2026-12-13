@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from .cli import build_command
+from .settings import SettingsDialog
 
 
 class BenchWindow(QWidget):
@@ -18,6 +19,10 @@ class BenchWindow(QWidget):
         self.resize(760, 500)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Foundation drain sensor · Bench simulation"))
+        self.settings = SettingsDialog(self)
+        settings_button = QPushButton("Settings…")
+        settings_button.clicked.connect(self.settings.open)
+        layout.addWidget(settings_button)
         self.wet = QCheckBox("Switch closed (wet)")
         self.wet.setToolTip("Closing the physical bench switch connects GPIO27 to ground.")
         layout.addWidget(self.wet)

@@ -75,6 +75,12 @@ Pöytätestikohde tulostaa DevEUI:n nopeudella 115200 baud ja käyttää tuoreil
 .venv/bin/pio device monitor --port /dev/ttyUSB0 --baud 115200
 ```
 
+## Yhteys ChirpStackiin
+
+Avaa **Settings**. Avaa ChirpStack v4:n käyttöliittymässä käytettävä tenant, valitse **API Keys** ja luo tenantin API-avain. Kopioi tenantin UUID selaimen osoitteesta. Anna avain ja gRPC-osoite muodossa `palvelin:portti`. Tavallisessa suorassa asennuksessa portti on 8080. Valitse **Use TLS** palvelimen asetusten mukaan. Käytä salaamatonta yhteyttä vain luotetussa verkossa. **Test connection** hakee tenantin sovellukset ja laiteprofiilit.
+
+Syötä OTA:ta varten olemassa olevan Wi-Fi-verkon nimi ja salasana sekä erillinen OTA-salasana. Osoite, tenantin UUID, TLS-valinta ja verkon nimi muistetaan paikallisesti. Salaisuudet säilyvät istunnon ajan. Tämä näkymä lukee ChirpStackin tiedot. Laitteen rekisteröinti ja USB-asetusten kirjoittaminen toteutetaan erikseen.
+
 ## Asetukset ja tunnisteet
 
 NVS-kenttien nimet alla ovat ehdotus. Nykyinen salaojafirmware tukee jo lähetysvälin, JoinEUI:n ja AppKeyn tallentamista. Sarjaportin asetusprotokolla, Wi-Fi- ja OTA-asetukset sekä GPIO-valinnat kuuluvat ensimmäiseen sovitukseen. Protokolla näyttää asetusten tilan paljastamatta salasanoja tai avaimia lokissa.

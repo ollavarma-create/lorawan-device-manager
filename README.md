@@ -75,6 +75,12 @@ The bench target prints its DevEUI at 115200 baud and uses a 60-second default i
 .venv/bin/pio device monitor --port /dev/ttyUSB0 --baud 115200
 ```
 
+## Connect to ChirpStack
+
+Open **Settings**. In ChirpStack v4, open the target tenant, select **API Keys**, and create a tenant key. Copy the tenant UUID from its browser URL. Enter the key and the gRPC address in `host:port` format. A typical direct installation uses port 8080. Match **Use TLS** to the endpoint. Use plaintext only on a trusted network. **Test connection** lists the tenant's applications and device profiles.
+
+Enter the existing Wi-Fi network's SSID, Wi-Fi password, and separate OTA password for later provisioning. The app remembers the address, tenant ID, TLS preference and SSID locally. Secrets stay in the current session. This settings screen reads the ChirpStack catalog. Device registration and USB configuration are separate implementation steps.
+
 ## NVS and application settings
 
 The existing drain firmware stores the transmit interval, JoinEUI, and AppKey in NVS. The first adaptation adds serial provisioning, Wi-Fi and OTA settings, and pin selection. Show configuration status without exposing secrets in logs.
