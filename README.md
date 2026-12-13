@@ -27,6 +27,17 @@ The CLI and GUI use the same Python functions. The GUI runs builds and transfers
 
 Build one application binary per compatible target. Target compatibility depends on the ESP32 family, flash layout and size, and compiled drivers. NVS selects the device profile and supported pin overrides. Record the build target, firmware version, and supported NVS and payload versions with each binary.
 
+## Build and test the imported firmware
+
+The firmware was imported from [the drain sensor repository at commit `890d4b3`](https://github.com/ollavarma-create/lorawan-foundation-drain-sensor/tree/890d4b34fb9b135dcbd34c697629ca5ac21b0bcd). From the repository root, with PlatformIO Core 6.1.18 and Node.js available, run:
+
+```sh
+pio run --project-dir firmware --environment esp32dev
+node --test tests/drain-decoder.test.cjs
+```
+
+The build produces `firmware/.pio/build/esp32dev/firmware.bin`. It can compile with placeholder credentials. Before flashing a device for bench use, copy `firmware/src/secrets.example.h` to `firmware/src/secrets.local.h` and configure local credentials. The firmware remains a prototype with known electrode and battery measurement issues.
+
 ## Foundation drain sensor bench test
 
 Use a USB-powered ESP32-WROOM-32D development board, an 868 MHz RFM95W with an antenna, and a switch or jumper. Check that GPIO27 is free in the board and radio profile. Configure it as an input with a pull-up and connect the switch between GPIO27 and ground. Open means dry and closed means wet. Leave the electrode excitation pin disconnected. Validate the electrode circuit and battery measurement separately before a field trial.
