@@ -4,6 +4,16 @@
 
 Ensimmäinen toteutussuunnitelma ESP32-pohjaisten LoRaWAN-laitteiden käyttöönottoon ja ylläpitoon ChirpStack v4:ssä. Ensimmäinen kohde on salaoja-anturin pöytäprototyyppi, jolla todennetaan koko ketju USB-asennuksesta OTA-päivitykseen.
 
+## Laiteluettelo ja suunnittelu
+
+Asenna tai päivitä käyttöliittymä repositorion juuressa komennolla `.venv/bin/python -m pip install -e 'app[gui]'`. Käynnistä `.venv/bin/lorawan-manager-gui`.
+
+- Avaa **Devices → ChirpStack connections…**. Valitse osoite, tenant ja TLS ennen avaimen syöttämistä. **Refresh inventory** hakee sovellukset, profiilit ja laitteet. Toista kullekin palvelimelle tai tenantille. Puunäkymä näyttää jokaisesta yhteydestä viimeisen onnistuneen haun ajan ja tiedot seuraavaan päivitykseen asti.
+- **Manager tag** tarkoittaa, että ChirpStackissa on merkintä `managed_by=lorawan-device-manager`. **External** tarkoittaa, että merkintä puuttuu. Pelkkä merkintä ei varmista asennettua firmwarea. DevEUI näkyy laitteen nimen työkaluvihjeessä.
+- **New device…** luo paikallisen suunnitelman. Valitse lähtömalli, kortti, virrankäyttö, anturi ja payload. Kohdesovelluksen ja profiilin voi valita haetuista tiedoista myöhemmin. **Edit…** muokkaa suunnitelmaa ja **Clone…** luo siitä itsenäisen kopion. Kortin tai anturin vaihto palauttaa suosituspinnit, joten tarkista oma johdotus ennen tallennusta.
+- Aloita kehityskortilla ja vaihda kopioon aurinkokennolla toimiva piirilevy. Akun mittaukseen ehdotetaan GPIO34:ää ja jakajan maaohjaukseen GPIO32:ta. Jakaja aktivoidaan mittauksen ajaksi. Tarkista lepotilan jännitteet ja virrankulutus omalla kortilla.
+- Mallit luetaan [YAML-luettelosta](templates/catalog.yaml). Suunnitelmat ja laiteluettelot säilyvät Qt:n paikallisessa sovellushakemistossa tiedostossa `devices.sqlite3`. Tallennus vaikuttaa vain paikalliseen suunnitelmaan. **Drain bench simulator** kääntää edelleen kiinteän salaojan pöytätestikohteen. BME280:n tarkkuusvalinnat ovat suunnittelua varten. Enkooderin ja dekooderin generointi tulee myöhemmin.
+
 ## Dokumentaation kielet
 
 Koodin kommentit, testit, tekniset selvitykset ja muu GitHubin kehitysaineisto kirjoitetaan englanniksi. README ja käyttöohjeet ylläpidetään erillisinä englannin- ja suomenkielisinä tiedostoina. Käyttöohjeet tulevat polkuihin `docs/user-guide.md` ja `docs/user-guide.fi.md`, kun ensimmäinen työnkulku on käytettävissä.

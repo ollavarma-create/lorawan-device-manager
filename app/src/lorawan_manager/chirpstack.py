@@ -1,5 +1,6 @@
 """ChirpStack v4 operations for the drain bench setup."""
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
@@ -74,12 +75,26 @@ def run(address, tenant, token, tls, operation, **options):
         def get_profile(identifier):
             return call(profiles.Get, api.GetDeviceProfileRequest(id=identifier)).device_profile
 
-        if operation == "catalog":
+        if operation in ("catalog", "inventory"):
             apps = list_items(
                 lambda req: call(applications.List, req), api.ListApplicationsRequest, tenant_id=tenant
             )
-            return {"applications": [(item.name, item.id) for item in apps],
-                    "profiles": [(item.name, item.id) for item in profile_list()]}
+            result = {"applications": [(item.name, item.id) for item in apps],
+                      "profiles": [(item.name, item.id) for item in profile_list()]}
+            if operation == "inventory":
+                result["devices"] = {}
+                for _, app_id in result["applications"]:
+                    registered = list_items(
+                        lambda req: call(devices.List, req), api.ListDevicesRequest, application_id=app_id
+                    )
+                    result["devices"][app_id] = [
+                        dict(name=item.name, eui=item.dev_eui, profile=item.device_profile_name,
+                             seen=item.last_seen_at.ToJsonString() if item.HasField("last_seen_at") else "Never",
+                             tagged=item.tags.get("managed_by") == "lorawan-device-manager")
+                        for item in registered
+                    ]
+                result["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+            return result
         if operation == "check":
             return profile_status(get_profile(options["profile"]))
         if operation == "create":

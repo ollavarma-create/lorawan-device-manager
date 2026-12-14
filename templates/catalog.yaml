@@ -1,0 +1,48 @@
+version: 1
+boards:
+  devkit:
+    name: ESP32-WROOM-32D development board
+    power: Normal
+    battery: simulated
+  solar:
+    name: ESP32-WROOM-32D custom PCB · HT7833 / CN3791 / 18650
+    power: Ultra Low Power
+    battery: switched
+power: [Normal, Low Power, Ultra Low Power]
+radio:
+  name: RFM95W EU868
+  pins: {SCK: 18, MOSI: 23, MISO: 19, NSS: 5, DIO0: 4}
+batteries:
+  simulated:
+    name: Simulated 50%
+    pins: {}
+  switched:
+    name: GPIO-switched divider · 100 kΩ + 100 kΩ
+    pins: {ADC: 34, Ground: 32}
+    active_during: measurement
+sensors:
+  switch:
+    name: Dry/wet switch · pull-up to GND
+    pins: {Sense: 27}
+    formats:
+      drain-v1: {label: Water state, bytes: 2}
+  bme280:
+    name: BME280 · I²C
+    pins: {SDA: 21, SCL: 22}
+    formats:
+      environment-v1: {label: '1 °C', bytes: 4}
+      environment-v2: {label: '0.1 °C', bytes: 5}
+      environment-v3: {label: '0.01 °C', bytes: 5}
+devices:
+  drain:
+    name: Foundation drain bench
+    board: devkit
+    sensor: switch
+    seconds: 60
+    status: Build verified
+  environment:
+    name: Environment ULP Solar
+    board: solar
+    sensor: bme280
+    seconds: 900
+    status: Field tested reference hardware

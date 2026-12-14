@@ -4,6 +4,16 @@ English · [Suomi](README.fi.md)
 
 Provision and update ESP32 LoRaWAN devices with ChirpStack v4, USB setup, and Wi-Fi OTA. This is the initial implementation plan. The first target is a bench prototype of the foundation drain sensor.
 
+## Device inventory and planning
+
+Install or update the GUI from the repository root with `.venv/bin/python -m pip install -e 'app[gui]'`. Launch `.venv/bin/lorawan-manager-gui`.
+
+- Open **Devices → ChirpStack connections…**. Set the address, tenant and TLS before entering the key. **Refresh inventory** reads the tenant's applications, profiles and devices. Repeat for each server or tenant. The tree keeps the last successful snapshot for each connection until you refresh it again.
+- **Manager tag** means ChirpStack reports `managed_by=lorawan-device-manager`. **External** means this marker is absent. A marker alone cannot verify installed firmware. Hover over the device name for its DevEUI.
+- **New device…** creates a local plan. Choose a starting template, board, power policy, sensor and payload. The application and profile are optional targets from the stored snapshot. **Edit…** updates the plan. **Clone…** creates an independent copy. Changing board or sensor restores suggested pins, so review custom wiring before saving.
+- Try a development board first. Clone the plan and select the solar PCB to see the switched divider on GPIO34 and GPIO32. The divider is active during measurement. Validate the sleep-state voltages and actual current on your board.
+- Templates come from [the YAML catalog](templates/catalog.yaml). Plans and snapshots persist in the local Qt application data directory in `devices.sqlite3`. Saving a plan leaves registered devices and firmware untouched. **Drain bench simulator** still builds the fixed drain target. BME280 precision choices are design previews pending encoder and decoder generation.
+
 ## Documentation languages
 
 English is the primary language for development, including code comments, tests, and technical investigations. The README and user guides are maintained as separate English and Finnish documents. The guides will live at `docs/user-guide.md` and `docs/user-guide.fi.md` once the first workflow is available.

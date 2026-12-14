@@ -5,7 +5,7 @@ from uuid import UUID
 import keyring
 from keyring.errors import KeyringError
 
-from PySide6.QtCore import QProcess, QSettings, Qt
+from PySide6.QtCore import QProcess, QSettings, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
@@ -18,6 +18,8 @@ KEYRING_SERVICE = "LoRaWAN Device Manager: ChirpStack"
 
 
 class SettingsDialog(QDialog):
+    inventory_ready = Signal(str, dict)
+
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("Settings")
@@ -31,16 +33,23 @@ class SettingsDialog(QDialog):
         scroll.setWidget(contents)
         form = QFormLayout(contents)
         self.preferences = QSettings("LoRaWAN Device Manager", "Bench")
+        self.connections = QComboBox()
+        self.connections.addItem("Current / new connection", "")
+        self.connections.activated.connect(self.select_server)
+        self.connections.setToolTip("Select a saved connection or choose the first entry to enter a new server.")
+        form.addRow("Saved connections", self.connections)
         self.address = self.field(
             form, "ChirpStack gRPC address",
             "Enter IP:port without http:// or https://, for example 192.168.1.10:8080. ChirpStack v4 includes gRPC. "
             "If using a reverse proxy, it must forward gRPC over HTTP/2.",
         )
+        self.address.textEdited.connect(lambda: self.connections.setCurrentIndex(0))
         self.address.setPlaceholderText("192.168.1.10:8080")
         self.tenant = self.field(
             form, "Tenant ID",
             "Open the tenant in ChirpStack and copy its UUID from the browser URL.",
         )
+        self.tenant.textEdited.connect(lambda: self.connections.setCurrentIndex(0))
         self.token = self.field(
             form, "API key",
             "In ChirpStack, open the target tenant, choose API Keys and create a key. "
@@ -60,7 +69,10 @@ class SettingsDialog(QDialog):
         form.addRow(self.tls)
         self.test_button = QPushButton("Test connection")
         self.test_button.clicked.connect(self.test_connection)
-        form.addRow(self.test_button)
+        self.refresh = QPushButton("Refresh inventory")
+        self.refresh.setToolTip("Read all applications and devices for this tenant and cache the snapshot locally.")
+        self.refresh.clicked.connect(self.refresh_inventory)
+        form.addRow(self.test_button, self.refresh)
 
         self.application = QComboBox()
         self.application.setToolTip("Application groups registered devices and their integrations. One application can contain devices with different profiles.")
@@ -147,6 +159,18 @@ class SettingsDialog(QDialog):
         self.tls.toggled.connect(self.refresh_token)
         self.refresh_token()
 
+    def select_server(self, index):
+        scope = self.connections.itemData(index)
+        transport, address, tenant = scope.split("|") if scope else ("tls", "", "")
+        self.address.setText(address)
+        self.tenant.setText(tenant)
+        self.tls.setChecked(transport == "tls")
+        self.refresh_token()
+
+    def refresh_inventory(self):
+        self.clear_catalog()
+        self.start_operation("inventory")
+
     def credential_scope(self):
         try:
             tenant = str(UUID(self.tenant.text().strip()))
@@ -219,7 +243,7 @@ class SettingsDialog(QDialog):
         self.preferences.setValue("tls", self.tls.isChecked())
 
     def update_actions(self):
-        for widget in (self.test_button, self.address, self.tenant, self.token, self.tls,
+        for widget in (self.refresh, self.connections, self.test_button, self.address, self.tenant, self.token, self.tls,
                        self.application, self.profile, self.save_key, self.remember_token):
             widget.setEnabled(not self.busy)
         self.check_button.setEnabled(not self.busy and bool(self.profile.currentData()))
@@ -355,7 +379,11 @@ class SettingsDialog(QDialog):
         if "message" in result:
             self.status.setText(result["message"])
             return
-        if self.operation == "catalog":
+        if self.operation == "inventory":
+            scope = self.credential_scope()
+            self.inventory_ready.emit(scope, result)
+            self.connections.setCurrentIndex(self.connections.findData(scope))
+        if self.operation in ("catalog", "inventory"):
             self.connected = True
             for combo, key in ((self.application, "applications"), (self.profile, "profiles")):
                 combo.addItem("Select…", None)

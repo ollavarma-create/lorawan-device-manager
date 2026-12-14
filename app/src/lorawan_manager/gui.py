@@ -4,11 +4,12 @@ import sys
 from PySide6.QtCore import QProcess
 from PySide6.QtGui import QCloseEvent, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QLabel, QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .cli import build_command
 from .settings import SettingsDialog
+from .fleet import Fleet
 
 
 class BenchWindow(QWidget):
@@ -17,10 +18,16 @@ class BenchWindow(QWidget):
         self.project = project
         self.binary = project / "firmware/.pio/build/drain_bench/firmware.bin"
         self.setWindowTitle("LoRaWAN Device Manager")
-        self.resize(760, 500)
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Foundation drain sensor · Bench simulation"))
+        self.resize(940, 560)
         self.settings = SettingsDialog(self)
+        tabs = QTabWidget()
+        QVBoxLayout(self).addWidget(tabs)
+        self.fleet = Fleet(project, self.settings)
+        tabs.addTab(self.fleet, "Devices")
+        bench = QWidget()
+        tabs.addTab(bench, "Drain bench simulator")
+        layout = QVBoxLayout(bench)
+        layout.addWidget(QLabel("Foundation drain sensor · Bench simulation"))
         settings_button = QPushButton("Settings…")
         settings_button.clicked.connect(self.settings.open)
         layout.addWidget(settings_button)
@@ -114,6 +121,7 @@ class BenchWindow(QWidget):
 
 def main():
     app = QApplication(sys.argv)
+    app.setApplicationName("LoRaWAN Device Manager")
     window = BenchWindow(Path.cwd())
     window.show()
     return app.exec()
