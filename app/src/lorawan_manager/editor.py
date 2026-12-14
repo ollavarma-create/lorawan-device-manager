@@ -34,6 +34,10 @@ class DeviceEditor(QDialog):
         self.pins = QLineEdit()
         self.pins.setToolTip("Edit the suggested pin assignments using role=GPIO, separated by commas.")
         form.addRow("GPIO assignments", self.pins)
+        self.wiring = QLabel()
+        self.wiring.setWordWrap(True)
+        self.pins.textChanged.connect(self.wiring.setText)
+        form.addRow(self.wiring)
         self.hardware = QLabel()
         self.hardware.setWordWrap(True)
         form.addRow(self.hardware)
@@ -102,8 +106,6 @@ class DeviceEditor(QDialog):
     def board_changed(self):
         board = self.data["boards"][self.board.currentData()]
         self.power.setCurrentText(board["power"])
-        battery = self.data["batteries"][board["battery"]]
-        self.hardware.setText(f"{self.data['radio']['name']} · {battery['name']}")
         self.suggest_pins()
 
     def sensor_changed(self):
@@ -113,6 +115,11 @@ class DeviceEditor(QDialog):
         self.suggest_pins()
 
     def suggest_pins(self):
+        if self.sensor.currentData() == "mcp9808":
+            self.hardware.setText("RFM95W EU868 · USB bench · temperature only")
+        else:
+            board = self.data["boards"][self.board.currentData()]
+            self.hardware.setText(f"{self.data['radio']['name']} · {self.data['batteries'][board['battery']]['name']}")
         self.set_pins(pin_defaults(self.data, self.board.currentData(), self.sensor.currentData()))
 
     def set_pins(self, pins):

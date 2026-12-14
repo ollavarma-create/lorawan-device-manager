@@ -26,6 +26,11 @@ sensors:
     pins: {Sense: 27}
     formats:
       drain-v1: {label: Water state, bytes: 2}
+  mcp9808:
+    name: MCP9808 · I²C 0x18
+    pins: {SDA: 21, SCL: 22, DIO1: 26, RESET: 14}
+    formats:
+      mcp9808-v1: {label: '0.0625 °C · fPort 2', bytes: 2}
   bme280:
     name: BME280 · I²C
     pins: {SDA: 21, SCL: 22}
@@ -46,3 +51,9 @@ devices:
     sensor: bme280
     seconds: 900
     status: Field tested reference hardware
+  temperature:
+    name: MCP9808 temperature bench
+    board: devkit
+    sensor: mcp9808
+    seconds: 60
+    status: USB bench prototype

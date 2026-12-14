@@ -6,12 +6,14 @@ from PySide6.QtWidgets import (
 )
 
 from .editor import DeviceEditor
+from .temperature import TemperatureBench
 from .inventory import Inventory, catalog
 
 
 class Fleet(QWidget):
     def __init__(self, project, settings):
         super().__init__()
+        self.project = project
         self.settings = settings
         self.data = catalog(project)
         folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
@@ -26,7 +28,10 @@ class Fleet(QWidget):
         self.edit.clicked.connect(lambda: self.edit_plan())
         self.clone = QPushButton("Clone…")
         self.clone.clicked.connect(lambda: self.edit_plan(clone=True))
-        for button in (new, self.edit, self.clone):
+        self.temperature = QPushButton("Build / USB…")
+        self.temperature.setToolTip("Build a selected MCP9808 development board plan with its GPIO pins and interval.")
+        self.temperature.clicked.connect(self.open_temperature)
+        for button in (new, self.edit, self.clone, self.temperature):
             actions.addWidget(button)
         actions.addStretch()
         sync = QPushButton("ChirpStack connections…")
@@ -78,13 +83,23 @@ class Fleet(QWidget):
         self.selected = row.data(0, Qt.ItemDataRole.UserRole) if row else None
         self.edit.setEnabled(bool(self.selected))
         self.clone.setEnabled(bool(self.selected))
+        self.temperature.setEnabled(bool(self.selected and self.selected[1]["sensor"] == "mcp9808"))
         if self.selected:
             plan = self.selected[1]
             self.tip.setText(f"{plan['sensor']} · {plan['encoding']} · {plan['seconds']} s · "
-                             "Local plan. The bench build uses its fixed settings.")
+                             "Local device plan.")
         else:
             self.tip.setText("Open ChirpStack connections and refresh inventory to load registered devices. "
                              "New device works offline. Server snapshots are read-only.")
+
+    def open_temperature(self):
+        try:
+            dialog = TemperatureBench(self, self.project, self.selected[1])
+        except ValueError as error:
+            QMessageBox.warning(self, "Review device plan", str(error))
+            return
+        dialog.exec()
+        dialog.deleteLater()
 
     def edit_plan(self, new=False, clone=False):
         identifier, plan = (None, None) if new else self.selected
@@ -97,5 +112,11 @@ class Fleet(QWidget):
             return
         editor = DeviceEditor(self, self.data, self.store.servers(), plan, clone)
         if editor.exec():
-            self.store.save(editor.plan, None if clone else identifier)
+            saved = self.store.save(editor.plan, None if clone else identifier)
             self.reload()
+            plans = self.tree.topLevelItem(0)
+            for index in range(plans.childCount()):
+                row = plans.child(index)
+                if row.data(0, Qt.ItemDataRole.UserRole)[0] == saved:
+                    self.tree.setCurrentItem(row)
+                    break

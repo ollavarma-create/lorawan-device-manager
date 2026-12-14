@@ -14,6 +14,23 @@ Asenna tai päivitä käyttöliittymä repositorion juuressa komennolla `.venv/b
 - Aloita kehityskortilla ja vaihda kopioon aurinkokennolla toimiva piirilevy. Akun mittaukseen ehdotetaan GPIO34:ää ja jakajan maaohjaukseen GPIO32:ta. Jakaja aktivoidaan mittauksen ajaksi. Tarkista lepotilan jännitteet ja virrankulutus omalla kortilla.
 - Mallit luetaan [YAML-luettelosta](templates/catalog.yaml). Suunnitelmat ja laiteluettelot säilyvät Qt:n paikallisessa sovellushakemistossa tiedostossa `devices.sqlite3`. Tallennus vaikuttaa vain paikalliseen suunnitelmaan. **Drain bench simulator** kääntää edelleen kiinteän salaojan pöytätestikohteen. BME280:n tarkkuusvalinnat ovat suunnittelua varten. Enkooderin ja dekooderin generointi tulee myöhemmin.
 
+## MCP9808-lämpötilan pöytätesti
+
+Tarvitset USB-virralla toimivan ESP32-WROOM-32D-kehityskortin, MCP9808-moduulin osoitteessa `0x18` ja RFM95W-radion (868 MHz). Kytke antenni ennen virran kytkemistä. Käytä molemmille moduuleille 3,3 V:n syöttöä, yhteistä maata ja I²C-väylällä ylösvetoja 3,3 volttiin. Pidä MCP9808:n osoitepinnit alhaalla. Radion syötön tulee pysyä vakaana myös lähetyksessä.
+
+| Moduuli | Signaali → ESP32 GPIO |
+|---|---|
+| MCP9808 | SDA → 21, SCL → 22 |
+| RFM95W | SCK → 18, MOSI → 23, MISO → 19, NSS → 5 |
+| RFM95W | DIO0 → 4, DIO1 → 26, RESET → 14 |
+
+1. Valitse **Devices → New device → MCP9808 temperature bench** ja anna nimi. Käytä kehityskorttia ja Normal-virrankäyttöä. Tarkista pinnit ja mittausväli ja tallenna.
+2. Valitse suunnitelma ja avaa **Build / USB… → Build MCP9808 firmware**. Käännös tuottaa tiedoston `firmware/.pio/build/mcp9808_bench/firmware.bin`. Uusi käännös korvaa edellisen saman kohteen binäärin. Sulje sarjamonitori, valitse USB-portti ja paina **Build and upload via USB…**. Vahvistuksen jälkeen sovellus kääntää valitun suunnitelman ja ohjelmoi kortin.
+3. Aja repositorion juuressa `.venv/bin/pio device monitor --port /dev/ttyUSB0 --baud 115200` oman porttisi nimellä ja paina EN. Tarkista DevEUI, radion alustuksen tulos 0 ja lämpötila. Anturivirhe estää mittauksen lähettämisen. Ilman avaimia laite tulostaa arvot paikallisesti. Kortti pysyy hereillä ja käyttää valittua mittausväliä, oletuksena 60 sekuntia.
+4. Luo ChirpStackiin käsin oma profiili asetuksilla EU868, Class A, OTAA, MAC 1.0.4 ja RP002-1.0.4. Aseta odotettu lähetysväli. Valitse Custom JavaScript ja liitä käännösikkunan **Copy MCP9808 ChirpStack decoder** -painikkeella kopioitu koodi. Rekisteröi DevEUI testisovellukseen. Käytä ensimmäiseen testiin uutta laitetunnistetta.
+5. Kopioi `firmware/src/mcp9808.example.h` tiedostoksi `firmware/src/mcp9808.local.h`. Aseta vastaava JoinEUI ja yksilöllinen AppKey näyttöjärjestyksessä. Käännä ja ohjelmoi uudelleen. Pidä avaintiedosto ja avaimen sisältävä binääri yksityisinä. Tarkista ensimmäinen kuittaamaton uplink ja laskurin eteneminen. Laite säilyttää liittymislaskurin NVS:ssä ja liittyy uudelleen käynnistyksessä.
+6. fPortin 2 viesti on etumerkillinen kahden tavun kokonaisluku merkitsevin tavu ensin. Yksikkö on 1/16 °C. `01 91` antaa 25,0625 °C ja `FF AC` −5,25 °C kenttään `temp`. Päivitykset tehdään USB:llä. Salaojan downlink-komennot ja Wi-Fi-OTA kuuluvat erilliseen salaojakohteeseen.
+
 ## Dokumentaation kielet
 
 Koodin kommentit, testit, tekniset selvitykset ja muu GitHubin kehitysaineisto kirjoitetaan englanniksi. README ja käyttöohjeet ylläpidetään erillisinä englannin- ja suomenkielisinä tiedostoina. Käyttöohjeet tulevat polkuihin `docs/user-guide.md` ja `docs/user-guide.fi.md`, kun ensimmäinen työnkulku on käytettävissä.

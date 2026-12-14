@@ -14,6 +14,23 @@ Install or update the GUI from the repository root with `.venv/bin/python -m pip
 - Try a development board first. Clone the plan and select the solar PCB to see the switched divider on GPIO34 and GPIO32. The divider is active during measurement. Validate the sleep-state voltages and actual current on your board.
 - Templates come from [the YAML catalog](templates/catalog.yaml). Plans and snapshots persist in the local Qt application data directory in `devices.sqlite3`. Saving a plan leaves registered devices and firmware untouched. **Drain bench simulator** still builds the fixed drain target. BME280 precision choices are design previews pending encoder and decoder generation.
 
+## MCP9808 temperature bench
+
+Use a USB-powered ESP32-WROOM-32D development board, an MCP9808 breakout at address `0x18` and an RFM95W (868 MHz). Connect the antenna before powering the radio. Use 3.3 V for both modules, a common ground and I²C pull-ups to 3.3 V. Leave MCP9808 address inputs low. The radio needs a stable supply during transmission.
+
+| Module | Signal → ESP32 GPIO |
+|---|---|
+| MCP9808 | SDA → 21, SCL → 22 |
+| RFM95W | SCK → 18, MOSI → 23, MISO → 19, NSS → 5 |
+| RFM95W | DIO0 → 4, DIO1 → 26, RESET → 14 |
+
+1. In **Devices → New device**, choose **MCP9808 temperature bench** and enter a name. Keep the development board and Normal power. Review the pins and sample interval, then save.
+2. Select the local plan, open **Build / USB…** and choose **Build MCP9808 firmware**. The resulting application image is `firmware/.pio/build/mcp9808_bench/firmware.bin`. Each build replaces the last image for that target. **Build and upload via USB…** rebuilds the selected plan and flashes the board after confirmation. Close serial monitors before uploading.
+3. From the repository root run `.venv/bin/pio device monitor --port /dev/ttyUSB0 --baud 115200` with your port and press EN. Check DevEUI, radio begin status 0 and temperature. A missing or invalid sensor skips the uplink. Without credentials the device logs locally. The bench stays awake and uses the selected interval, initially 60 seconds.
+4. For LoRaWAN, manually create a separate ChirpStack EU868 Class A OTAA profile, MAC 1.0.4, RP002-1.0.4. Set the expected interval and choose Custom JavaScript. Paste **Copy MCP9808 ChirpStack decoder** from the build dialog. Register the DevEUI in the test application. Use a fresh device identity for the first bench test.
+5. Copy `firmware/src/mcp9808.example.h` to `firmware/src/mcp9808.local.h`. Set the matching JoinEUI and unique AppKey in display order. Rebuild and upload. Keep the local file and keyed binary private. Check the first unconfirmed uplink and subsequent counter increments. The board saves join nonce state in NVS and joins again after reboot.
+6. The payload on fPort 2 is a signed big-endian integer in sixteenths of a degree Celsius. `01 91` gives 25.0625 °C and `FF AC` gives −5.25 °C in `temp`. The current bench supports USB updates. Drain downlinks and Wi-Fi OTA belong to the separate drain target.
+
 ## Documentation languages
 
 English is the primary language for development, including code comments, tests, and technical investigations. The README and user guides are maintained as separate English and Finnish documents. The guides will live at `docs/user-guide.md` and `docs/user-guide.fi.md` once the first workflow is available.
