@@ -345,7 +345,7 @@ class OtaDialog(QDialog):
     def finished_job(self, code, status):
         self.output()
         if self.pending == "upload" and code == 3 and status == QProcess.ExitStatus.NormalExit:
-            self.status.setText("Transferred, boot unconfirmed. Check USB or ChirpStack before retrying.")
+            self.status.setText("Transfer complete. Boot unconfirmed. See the log and check new uplinks before retrying.")
         elif self.pending == "probe":
             address = bytes(self.process.readAllStandardOutput()).decode(errors="replace").strip()
             if code == 0 and status == QProcess.ExitStatus.NormalExit and re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}", address):

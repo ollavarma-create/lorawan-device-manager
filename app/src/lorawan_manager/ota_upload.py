@@ -37,7 +37,9 @@ def verify_target(host, eui):
 
 
 def verify_boot(address, eui, digest):
-    expected = f"MCP9808-BOOT1 {eui} {digest}".encode()
+    prefix = f"MCP9808-BOOT1 {eui} ".encode()
+    expected = prefix + digest.encode()
+    reason = f"No boot reply from {address}:3234. Check the DHCP lease and serial log."
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.settimeout(0.8)
         deadline = time.monotonic() + 45
@@ -45,10 +47,23 @@ def verify_boot(address, eui, digest):
             try:
                 probe.sendto(b"MCP9808-BOOT1?", (address, 3234))
                 reply, sender = probe.recvfrom(128)
-                if sender == (address, 3234) and reply == expected:
+                if sender != (address, 3234):
+                    continue
+                if reply == expected:
+                    print(f"Boot verified at {address} for {eui}.", flush=True)
                     return True
+                if reply.startswith(prefix):
+                    reason = "The device replied but the firmware checksum did not match."
+                elif reply.startswith(b"MCP9808-BOOT1 "):
+                    reason = "Boot reply for a different DevEUI. Check the DHCP lease."
+                else:
+                    reason = "Unexpected boot reply. Check the device address and firmware."
+            except TimeoutError:
+                continue
             except OSError:
+                reason = "Network error during the boot check. Check the LAN connection."
                 time.sleep(0.2)
+    print(reason, flush=True)
     return False
 
 
@@ -74,6 +89,16 @@ def upload(host, eui, password):
     uploader = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(uploader)
     uploader.TIMEOUT = 3
+    last_percent = -1
+
+    def progress(fraction):
+        nonlocal last_percent
+        percent = int(fraction * 10) * 10
+        if percent > last_percent:
+            print(f"Uploading: {percent}%", flush=True)
+            last_percent = percent
+
+    uploader.update_progress = progress
     result = uploader.serve(address, "0.0.0.0", 3232, 3233, password, str(binary))
     if result != 0:
         return 1

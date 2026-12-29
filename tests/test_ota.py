@@ -65,6 +65,23 @@ class OtaTests(unittest.TestCase):
         with patch("lorawan_manager.ota_upload.time.monotonic", side_effect=[0, 50]):
             self.assertFalse(verify_boot(address, self.eui, "current"))
 
+    @patch("lorawan_manager.ota_upload.socket.socket")
+    def test_boot_retry_and_diagnostics(self, socket):
+        probe = socket.return_value.__enter__.return_value
+        address = "192.0.2.1"
+        sender = (address, 3234)
+        response = f"MCP9808-BOOT1 {self.eui} current".encode()
+        probe.recvfrom.side_effect = [TimeoutError(), (response, sender)]
+        self.assertTrue(verify_boot(address, self.eui, "current"))
+        self.assertEqual(probe.sendto.call_count, 2)
+        for reply, hint in [(TimeoutError(), "No boot reply"),
+                            ((response + b"x", sender), "checksum"),
+                            ((b"MCP9808-BOOT1 different current", sender), "different DevEUI")]:
+            probe.recvfrom.side_effect = [reply]
+            with patch("lorawan_manager.ota_upload.time.monotonic", side_effect=[0, 1, 50]), patch("builtins.print") as log:
+                self.assertFalse(verify_boot(address, self.eui, "current"))
+                self.assertIn(hint, log.call_args.args[0])
+
     def test_configure_and_open(self):
         app = QApplication.instance() or QApplication([])
         project = Path(__file__).resolve().parents[1]

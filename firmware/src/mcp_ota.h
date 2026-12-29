@@ -174,13 +174,17 @@ static void otaWindow(unsigned minutes, bool verifyOnly = false, bool debug = fa
       snprintf(identity, sizeof(identity), "MCP9808-BOOT1 %016llx %s", devEUI, ESP.getSketchMD5().c_str());
       Serial.printf("[OTA1] Booted %s\n", identity);
       start = millis();
-      while (millis() - start < 15000UL) {
+      // UDP delivery is not guaranteed. Let the manager retry a lost reply.
+      unsigned replies = 0;
+      uint32_t firstReply = 0;
+      while (millis() - start < 15000UL && (!replies || millis() - firstReply < 5000UL)) {
         if (answerProbe(probe, "MCP9808-BOOT1?", identity)) {
-          delay(250);
-          break;
+          if (!replies) firstReply = millis();
+          ++replies;
         }
         delay(10);
       }
+      Serial.printf("[OTA1] Boot replies sent: %u\n", replies);
     } else {
       snprintf(identity, sizeof(identity), "MCP9808-OTA1 %016llx", devEUI);
       ArduinoOTAClass updater;
