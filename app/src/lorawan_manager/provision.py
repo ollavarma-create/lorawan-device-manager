@@ -111,6 +111,9 @@ class ProvisionDialog(QDialog):
         if info and self.phase in ("identify", "retry"):
             self.timer.stop()
             eui, state, seconds = info.groups()
+            if self.plan.get("ota_eui") and self.plan["ota_eui"] != eui.lower():
+                self.status.setText("Board does not match the OTA binding. Clone the plan for a new board.")
+                return
             if self.key and self.eui != eui.lower():
                 self.timeout()
                 self.status.setText("Different board. USB write blocked. Reconnect the original board.")

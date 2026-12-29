@@ -60,6 +60,13 @@ class Devices(api.DeviceServiceServicer):
         self.device = request.device
         return Empty()
 
+    def Get(self, request, context):
+        return api.GetDeviceResponse(device=self.device)
+
+    def Enqueue(self, request, context):
+        self.queued = request.queue_item
+        return api.EnqueueDeviceQueueItemResponse(id="queued")
+
     def CreateKeys(self, request, context):
         if self.fail_keys:
             context.abort(grpc.StatusCode.PERMISSION_DENIED, "test")
@@ -110,6 +117,17 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(result["profile"], "existing")
         self.assertEqual(self.devices.device.join_eui, opts["join"])
         self.assertFalse(hasattr(self.profiles, "profile"))
+
+    def test_ota_downlink(self):
+        opts = dict(self.options, application="old", profile="existing")
+        self.rpc("bench_create", preview=self.rpc("bench_check", **opts), **opts)
+        for changes in (dict(minutes=16), dict(application="different"), dict(seconds=90)):
+            with self.assertRaises(ValueError):
+                self.rpc("bench_ota", **dict(dict(opts, minutes=5), **changes))
+        self.assertFalse(hasattr(self.devices, "queued"))
+        self.assertEqual(self.rpc("bench_ota", minutes=5, **opts)["queue_id"], "queued")
+        self.assertEqual(self.devices.queued.f_port, 1)
+        self.assertEqual(self.devices.queued.data, bytes((2, 5)))
 
     def test_mismatch(self):
         expected = profile_template("tenant", 60)

@@ -36,6 +36,20 @@ def commission(operation, opts, tenant, call, apps, profiles, devices, profile_l
     eui = opts["eui"]
     if not re.fullmatch("[0-9a-f]{16}", eui):
         raise ValueError("Invalid DevEUI.")
+    if operation == "bench_ota":
+        minutes = opts["minutes"]
+        if type(minutes) is not int or not 1 <= minutes <= 15:
+            raise ValueError("OTA duration must be 1–15 minutes.")
+        device = call(devices.Get, api.GetDeviceRequest(dev_eui=eui)).device
+        if (device.application_id != opts["application"] or device.device_profile_id != opts["profile"]
+                or device.tags.get("managed_by") != "lorawan-device-manager" or device.is_disabled):
+            raise ValueError("Device no longer matches the managed plan. Refresh inventory.")
+        actual = call(profiles.Get, api.GetDeviceProfileRequest(id=device.device_profile_id)).device_profile
+        if not matches(actual, profile_template(tenant, opts["seconds"])):
+            raise ValueError("The active profile does not match the MCP9808 bench.")
+        item = api.DeviceQueueItem(dev_eui=eui, f_port=1, confirmed=False, data=bytes((2, minutes)))
+        return {"queue_id": call(devices.Enqueue, api.EnqueueDeviceQueueItemRequest(queue_item=item)).id}
+
     if operation == "bench_sample":
         now = datetime.now(timezone.utc)
         req = api.GetDeviceMetricsRequest(dev_eui=eui, aggregation=common.HOUR)

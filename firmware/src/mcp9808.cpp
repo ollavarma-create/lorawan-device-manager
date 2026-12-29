@@ -66,8 +66,10 @@ static bool provision(const char *line) {
          !memcmp(&next, &check, sizeof(next));
 }
 
+#include "mcp_ota.h"
+
 static void handleUSB() {
-  static char line[80];
+  static char line[384];
   static size_t n = 0;
   while (Serial.available()) {
     int c = Serial.read();
@@ -75,6 +77,8 @@ static void handleUSB() {
       line[n] = 0;
       if (!strcmp(line, "INFO1")) {
         Serial.printf("[USB1] %016llX %s %u\n", devEUI, fresh ? "READY" : "LOCKED", BENCH_INTERVAL);
+      } else if (!strcmp(line, "OTAINFO1") || !strncmp(line, "CFG1 ", 5) || !strncmp(line, "RUN1 ", 5)) {
+        otaCommand(line);
       } else if (provision(line)) {
         Serial.println("[USB1] SAVED");
         Serial.flush();
@@ -177,12 +181,17 @@ static void sample() {
   uint8_t payload[] = {static_cast<uint8_t>(raw >> 8), static_cast<uint8_t>(raw)};
   Serial.printf("[MCP9808] %.4f C | fPort 2 | %02X %02X\n", units / 16.0, payload[0], payload[1]);
   if (networkReady && activate()) {
-    int16_t state = node.sendReceive(payload, sizeof(payload), 2, false);
+    uint8_t down[256] = {};
+    size_t length = 0;
+    LoRaWANEvent_t event{};
+    int16_t state = node.sendReceive(payload, sizeof(payload), 2, down, &length, false, nullptr, &event);
     Serial.printf("[uplink] RadioLib status %d\n", state);
+    if (state > 0 && event.fPort == 1 && length == 2 && down[0] == 0x02) otaWindow(down[1]);
   }
 }
 
 void setup() {
+  Serial.setRxBufferSize(512);
   Serial.begin(115200);
   delay(600);
   uint8_t mac[6];
@@ -191,6 +200,7 @@ void setup() {
                     ((uint64_t)mac[2] << 40) | (0xFFFEULL << 24) |
                     ((uint64_t)mac[3] << 16) | ((uint64_t)mac[4] << 8) | mac[5];
   Serial.printf("\nMCP9808 bench | DevEUI %016llX | interval %u s\n", devEUI, BENCH_INTERVAL);
+  reportOtaBoot();
   Wire.begin(MCP_PIN_SDA, MCP_PIN_SCL);
   networkReady = startRadio(devEUI);
   sample();

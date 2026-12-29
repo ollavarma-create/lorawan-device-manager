@@ -1,0 +1,84 @@
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication, QLineEdit
+
+from lorawan_manager.inventory import catalog, pin_defaults
+from lorawan_manager.ota import OtaDialog, config_packet
+from lorawan_manager.ota_upload import verify_boot, verify_target
+from lorawan_manager.temperature import TemperatureBench
+
+
+class OtaTests(unittest.TestCase):
+    eui = "020000fffe000001"
+
+    def test_packet(self):
+        data = config_packet(self.eui, "ä" * 16, "a" * 63, "b" * 63)
+        self.assertLess(len(data), 384)
+        self.assertEqual(bytes.fromhex(data.split()[2].decode()).decode(), "ä" * 16)
+        with self.assertRaises(ValueError):
+            config_packet(self.eui, "ä" * 17, "a" * 8, "b" * 8)
+        with self.assertRaises(ValueError):
+            config_packet(self.eui, "ssid", "abcde12345", "")
+
+    @patch("lorawan_manager.ota_upload.socket.socket")
+    def test_wrong_upload_target(self, socket):
+        probe = socket.return_value.__enter__.return_value
+        probe.recv.return_value = b"MCP9808-OTA1 020000fffe000002"
+        with self.assertRaises(ValueError):
+            verify_target("192.0.2.1", self.eui)
+        probe.recv.return_value = f"MCP9808-OTA1 {self.eui}".encode()
+        self.assertEqual(verify_target("192.0.2.1", self.eui), "192.0.2.1")
+        probe.send.assert_called_with(b"MCP9808-OTA1?")
+
+    @patch("lorawan_manager.ota_upload.socket.socket")
+    def test_boot_confirmation(self, socket):
+        probe = socket.return_value.__enter__.return_value
+        address = "192.0.2.1"
+        sender = (address, 3234)
+        response = f"MCP9808-BOOT1 {self.eui} current".encode()
+        probe.recvfrom.side_effect = [(response, ("192.0.2.2", 3234)),
+                                      (f"MCP9808-BOOT1 {self.eui} old".encode(), sender),
+                                      (response, sender)]
+        self.assertTrue(verify_boot(address, self.eui, "current"))
+        self.assertEqual(probe.sendto.call_count, 3)
+        with patch("lorawan_manager.ota_upload.time.monotonic", side_effect=[0, 50]):
+            self.assertFalse(verify_boot(address, self.eui, "current"))
+
+    def test_configure_and_open(self):
+        app = QApplication.instance() or QApplication([])
+        project = Path(__file__).resolve().parents[1]
+        plan = dict(name="Test", board="devkit", sensor="mcp9808", power="Normal", dev_eui=self.eui,
+                    encoding="mcp9808-v1", seconds=60, pins=pin_defaults(catalog(project), "devkit", "mcp9808"))
+        settings = SimpleNamespace(ssid=QLineEdit("Test network"), wifi_password=QLineEdit("wifi-test"),
+                                   ota_password=QLineEdit("ota-test"))
+        save = Mock()
+        bench = TemperatureBench(None, project, plan, settings=settings, save=save)
+        bench.serial = Mock()
+        bench.serial.write.side_effect = len
+        dialog = OtaDialog(bench)
+        bench.ota_dialog = dialog
+        dialog.configure.click()
+        bench.serial.write.assert_called_once_with(b"OTAINFO1\n")
+        bench.handle_line("[OTA1] BOARD 020000fffe000002 EMPTY")
+        self.assertEqual(bench.serial.write.call_count, 1)
+        dialog.configure.click()
+        with patch.object(dialog, "confirm", return_value=True):
+            bench.handle_line(f"[OTA1] BOARD {self.eui} EMPTY")
+        self.assertTrue(bench.serial.write.call_args.args[0].startswith(b"CFG1 "))
+        save.assert_not_called()
+        bench.handle_line(f"[OTA1] SAVED {self.eui}")
+        save.assert_called_once()
+        self.assertEqual(plan["ota_eui"], self.eui)
+        self.assertNotIn("wifi-test", str(plan))
+        dialog.local.click()
+        bench.serial.write.assert_called_with(f"RUN1 {self.eui} 05\n".encode())
+        bench.handle_line("[OTA1] READY 192.0.2.1 5")
+        self.assertEqual(dialog.host.text(), "192.0.2.1")
+        self.assertTrue(dialog.upload.isEnabled())
+        dialog.close()
+        bench.close()

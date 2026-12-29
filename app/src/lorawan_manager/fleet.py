@@ -157,7 +157,7 @@ class Fleet(QWidget):
         if editor.exec():
             if plan and not clone and all(
                     editor.plan[k] == plan[k] for k in ("scope", "application", "profile", "board", "sensor")):
-                for key in ("dev_eui", "provisioned"):
+                for key in ("dev_eui", "provisioned", "ota_eui"):
                     if key in plan:
                         editor.plan[key] = plan[key]
             else:

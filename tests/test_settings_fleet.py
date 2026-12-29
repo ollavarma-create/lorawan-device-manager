@@ -7,7 +7,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from keyring.errors import KeyringError
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QTabWidget
+from PySide6.QtWidgets import QApplication, QScrollArea, QTabWidget
 
 from lorawan_manager.gui import BenchWindow
 from lorawan_manager.inventory import plan_status
@@ -66,6 +66,15 @@ class SettingsFleetTests(unittest.TestCase):
         self.assertTrue(settings.refresh.isVisible())
         for control in (settings.profile, settings.create_button, settings.check_button, settings.queue_button):
             self.assertFalse(control.isVisible())
+        settings.close()
+
+    def test_settings_width(self):
+        settings = self.window().settings
+        settings.connections.addItem("long-host." * 12 + " | tenant UUID | TLS")
+        settings.open_connections()
+        self.app.processEvents()
+        scroll = settings.findChild(QScrollArea)
+        self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
         settings.close()
 
     def test_passwords(self):

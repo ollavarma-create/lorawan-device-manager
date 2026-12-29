@@ -13,6 +13,7 @@ from serial.tools import list_ports
 
 from .inventory import validate_pins
 from .provision import ProvisionDialog
+from .ota import OtaDialog
 from .usb_ports import check_access, port_choices, upload_error
 
 
@@ -42,6 +43,7 @@ class TemperatureBench(QDialog):
         self.resize(690, 480)
         self.plan, self.settings, self.save = plan, settings, save
         self.wizard = None
+        self.ota_dialog = None
         self.project = project
         self.binary = project / "firmware/.pio/build/mcp9808_bench/firmware.bin"
         layout = QVBoxLayout(self)
@@ -89,7 +91,13 @@ class TemperatureBench(QDialog):
         self.provision.setToolTip("Run Test connection first. Read DevEUI over USB, check the profile "
                                   "and confirm before registering a new device.")
         self.provision.clicked.connect(self.open_provision)
-        layout.addWidget(self.provision)
+        self.ota = QPushButton("Wi-Fi OTA…")
+        self.ota.setToolTip("Store Wi-Fi credentials over USB, open a timed OTA window and upload firmware.")
+        self.ota.clicked.connect(self.open_ota)
+        maintenance = QHBoxLayout()
+        maintenance.addWidget(self.provision)
+        maintenance.addWidget(self.ota)
+        layout.addLayout(maintenance)
         row = QHBoxLayout()
         self.indicators = {}
         for name in ("ESP32", "MCP9808", "RFM95W", "OTAA", "ChirpStack"):
@@ -144,6 +152,15 @@ class TemperatureBench(QDialog):
         if self.wizard:
             self.wizard.receive(line)
 
+        if self.ota_dialog:
+            self.ota_dialog.receive(line)
+
+    def open_ota(self):
+        self.ota_dialog = OtaDialog(self)
+        self.ota_dialog.exec()
+        self.ota_dialog.deleteLater()
+        self.ota_dialog = None
+
     def open_provision(self):
         if not self.settings or not self.settings.connected or not self.settings.credential_scope():
             self.status.setText("Open ChirpStack connections and run Test connection before provisioning.")
@@ -194,7 +211,7 @@ class TemperatureBench(QDialog):
             self.partial = lines.pop()[-512:]
             for line in lines:
                 line = line.rstrip("\r")
-                if "SET1 " in line:
+                if "SET1 " in line or "CFG1 " in line:
                     continue
                 self.log.insertPlainText(line + "\n")
                 self.handle_line(line)
@@ -248,7 +265,7 @@ class TemperatureBench(QDialog):
         self.process.start(sys.executable, args)
 
     def set_busy(self, busy):
-        for widget in (self.build, self.upload, self.port, self.monitor, self.provision):
+        for widget in (self.build, self.upload, self.port, self.monitor, self.provision, self.ota):
             widget.setEnabled(not busy)
 
     def read_log(self):
