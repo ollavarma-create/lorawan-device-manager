@@ -8,13 +8,20 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
 from lorawan_manager.inventory import catalog, pin_defaults
-from lorawan_manager.ota import CredentialReview, OtaDialog, config_packet
+from lorawan_manager.ota import CredentialReview, OtaDialog, config_packet, wifi_failure
 from lorawan_manager.ota_upload import verify_boot, verify_target
 from lorawan_manager.temperature import TemperatureBench
 
 
 class OtaTests(unittest.TestCase):
     eui = "020000fffe000001"
+
+    def test_wifi_failure_stages(self):
+        for reason, hint in [(201, "SSID"), (202, "authentication"), (204, "handshake"),
+                             (203, "Association"), (200, "Beacon"), (0, "No Wi-Fi link")]:
+            self.assertIn(hint, wifi_failure(f"[WiFi] LINK_FAILED {reason}"))
+        self.assertIn("DHCP", wifi_failure("[WiFi] DHCP_TIMEOUT"))
+        self.assertEqual("", wifi_failure("[WiFi] Target found: channel=6"))
 
     def test_packet(self):
         data = config_packet(self.eui, "ä" * 16, "a" * 63, "b" * 63)
@@ -112,5 +119,17 @@ class OtaTests(unittest.TestCase):
         bench.handle_line("[OTA1] Wi-Fi connection failed")
         bench.handle_line("[OTA1] Closed")
         self.assertIn("DHCP", dialog.status.text())
+        for stage, hint in [("LINK_FAILED 201", "SSID"), ("DHCP_TIMEOUT", "DHCP leases")]:
+            dialog.local.click()
+            bench.handle_line("[OTA1] Connecting")
+            bench.handle_line("[WiFi] STA MAC 02:00:00:00:00:01")
+            self.assertEqual(dialog.pending, "start")
+            self.assertTrue(dialog.timer.isActive())
+            bench.handle_line(f"[WiFi] {stage}")
+            bench.handle_line("[OTA1] Wi-Fi connection failed")
+            bench.handle_line("[OTA1] Closed")
+            self.assertIn(hint, dialog.status.text())
+            self.assertIn(stage, dialog.log.toPlainText())
+            self.assertTrue(dialog.local.isEnabled())
         dialog.close()
         bench.close()

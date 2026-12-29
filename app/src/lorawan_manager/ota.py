@@ -25,6 +25,28 @@ def config_packet(eui, ssid, wifi, password):
     return f"CFG1 {eui} {' '.join(fields)}\n".encode()
 
 
+def wifi_failure(line):
+    if line == "[WiFi] DHCP_TIMEOUT":
+        return ("Connected to the access point but no IPv4 address arrived. "
+                "Check the router's DHCP leases and pool for the STA MAC in the log.")
+    if line == "[WiFi] STA_INIT_FAILED":
+        return "ESP32 could not start Wi-Fi station mode. Check power and the USB log."
+    match = re.fullmatch(r"\[WiFi\] LINK_FAILED (\d+)", line)
+    if not match:
+        return ""
+    reason = int(match[1])
+    if reason == 201:
+        return "No suitable access point found. Check the exact SSID, 2.4 GHz coverage and security mode."
+    if reason in (2, 15, 202, 204):
+        return (f"Wi-Fi authentication or handshake failed ({reason}). "
+                "Check the Wi-Fi password, AP security mode and signal strength.")
+    if reason in (4, 5, 203):
+        return f"Association failed ({reason}). Check access point logs, client limits and MAC filtering."
+    if reason == 200:
+        return "Beacon timeout. Check signal strength and access point availability."
+    return "No Wi-Fi link at timeout. Check the scan and disconnect messages in the log."
+
+
 class CredentialReview(QDialog):
     def __init__(self, parent, target):
         super().__init__(parent)
@@ -83,6 +105,7 @@ class OtaDialog(QDialog):
         self.plan = bench.plan
         self.settings = bench.settings
         self.eui = self.plan.get("ota_eui", "")
+        self.failure_hint = ""
         self.connection_failed = False
         self.pending = ""
         self.request = None
@@ -171,7 +194,7 @@ class OtaDialog(QDialog):
             self.status.setText("USB write failed. Check the serial monitor.")
             return
         self.busy(state)
-        self.timer.start(40000 if state == "start" else 12000)
+        self.timer.start(55000 if state == "start" else 12000)
         self.status.setText("Waiting for ESP32…")
 
     def identify(self):
@@ -185,10 +208,15 @@ class OtaDialog(QDialog):
         self.status.setText("No USB confirmation. Check the monitor and install the new firmware via USB first.")
 
     def receive(self, line):
-        if not line.startswith("[OTA1] "):
+        if not line.startswith(("[OTA1] ", "[WiFi] ")):
             return
         self.log.appendPlainText(line)
+        if line.startswith("[WiFi] "):
+            self.failure_hint = wifi_failure(line)
+            self.status.setText(self.failure_hint or line[7:])
+            return
         if line == "[OTA1] Connecting":
+            self.failure_hint = ""
             self.connection_failed = False
         elif line == "[OTA1] Wi-Fi connection failed":
             self.connection_failed = True
@@ -224,7 +252,9 @@ class OtaDialog(QDialog):
             self.host.setText(line.split()[2])
             self.status.setText("Wi-Fi ready. Start the upload now.")
         elif line == "[OTA1] Closed":
-            if self.connection_failed:
+            if self.connection_failed and self.failure_hint:
+                self.status.setText(self.failure_hint)
+            elif self.connection_failed:
                 self.status.setText("Wi-Fi failed before obtaining an IP address. Review SSID and Wi-Fi password "
                                     "under Configure Wi-Fi and OTA via USB. Check 2.4 GHz and DHCP.")
             else:

@@ -45,6 +45,8 @@ Use a USB-powered ESP32-WROOM-32D development board, an MCP9808 breakout at addr
 5. On the same trusted LAN, select **Build and upload over Wi-Fi…** while the window is open. If `.local` fails, enter the board IP. The app builds the selected plan, checks the remote DevEUI, sends the application image and compares the running image checksum after reboot. This check helps catch mistakes. ArduinoOTA does not provide encrypted transport or signed firmware verification. Protect access to USB and flash.
 6. Keep the board powered. Allow UDP 3232 and 3234 to the board and a TCP connection from the board to port 3233 on the computer. If boot confirmation times out (e.g. after an IP change), check the serial log and new ChirpStack uplinks before retrying. USB remains available for recovery.
 
+**Wi-Fi troubleshooting.** Start the serial monitor and select **Start OTA via USB**. Look for the logged `STA MAC` in active DHCP leases. `Target found` shows the configured network’s channel, signal level and security mode. `DISCONNECTED` gives the ESP32 reason code. `LINK_FAILED` means there was no link at timeout. `DHCP_TIMEOUT` means the board was associated but received no IPv4 address. Try the IP or `.local` name only after `[OTA1] READY` and while the window is open.
+
 **Linux USB permissions.** The list hides numbered `/dev/ttyS` ports. Manual entry remains available. If you see `Permission denied`, check the port group with `ls -l /dev/ttyUSB0` using your actual port. If the group is `dialout` and you are not a member, run `sudo usermod -aG dialout "$USER"` in a terminal. Log out of the entire desktop session and log back in. Verify membership with `id -nG` and retry the upload.
 
 ## Documentation languages

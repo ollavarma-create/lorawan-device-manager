@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <ArduinoOTA.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
@@ -66,6 +67,78 @@ static void markOtaBoot() {
   }
 }
 
+// Wi-Fi events run on another FreeRTOS task. Keep serial output on the main task.
+static std::atomic<int> disconnectReason{0};
+
+static void recordDisconnect(WiFiEvent_t, WiFiEventInfo_t info) {
+  disconnectReason.store(info.wifi_sta_disconnected.reason);
+}
+
+static const char *authLabel(wifi_auth_mode_t mode) {
+  switch (mode) {
+    case WIFI_AUTH_OPEN: return "Open";
+    case WIFI_AUTH_WEP: return "WEP";
+    case WIFI_AUTH_WPA_PSK: return "WPA";
+    case WIFI_AUTH_WPA2_PSK: return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
+    case WIFI_AUTH_WPA2_ENTERPRISE: return "Enterprise";
+    case WIFI_AUTH_WPA3_PSK: return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/WPA3";
+    default: return "Other";
+  }
+}
+
+static void checkTarget(const char *ssid) {
+  Serial.println("[WiFi] Scanning for configured 2.4 GHz network");
+  int count = WiFi.scanNetworks(false, true, false, 250, 0, ssid);
+  if (count < 0) Serial.println("[WiFi] Scan failed; trying connection");
+  if (count == 0) Serial.println("[WiFi] Target not detected; trying connection");
+  for (int i = 0; i < count && i < 5; i++) {
+    Serial.printf("[WiFi] Target found: channel=%d RSSI=%d dBm auth=%s\n",
+                  (int)WiFi.channel(i), (int)WiFi.RSSI(i), authLabel(WiFi.encryptionType(i)));
+  }
+  WiFi.scanDelete();
+}
+
+static bool connectOta(const OtaConfig &config, const char *host, bool scan) {
+  WiFi.persistent(false);
+  WiFi.setHostname(host);
+  if (!WiFi.mode(WIFI_STA)) {
+    Serial.println("[WiFi] STA_INIT_FAILED");
+    return false;
+  }
+  Serial.printf("[WiFi] STA MAC %s\n", WiFi.macAddress().c_str());
+  if (scan) checkTarget(config.ssid);
+  disconnectReason.store(0);
+  Serial.println("[WiFi] Joining access point");
+  wl_status_t initial = WiFi.begin(config.ssid, config.wifi);
+  if (initial == WL_CONNECT_FAILED) Serial.println("[WiFi] WiFi.begin returned WL_CONNECT_FAILED");
+  uint32_t start = millis();
+  int lastReason = 0;
+  bool associated = false;
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 30000UL) {
+    int reason = disconnectReason.exchange(0);
+    if (reason && reason != lastReason) {
+      lastReason = reason;
+      Serial.printf("[WiFi] DISCONNECTED %d %s\n", reason,
+                    WiFi.disconnectReasonName((wifi_err_reason_t)reason));
+    }
+    bool linked = (WiFi.getStatusBits() & STA_CONNECTED_BIT) != 0;
+    if (linked && !associated) Serial.println("[WiFi] Associated; waiting for DHCP");
+    associated = linked;
+    delay(50);
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    if (WiFi.getStatusBits() & STA_CONNECTED_BIT) Serial.println("[WiFi] DHCP_TIMEOUT");
+    else Serial.printf("[WiFi] LINK_FAILED %d\n", lastReason);
+    return false;
+  }
+  Serial.printf("[WiFi] IPv4 %s gateway=%s DNS=%s RSSI=%d dBm\n",
+                WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str(),
+                WiFi.dnsIP().toString().c_str(), (int)WiFi.RSSI());
+  return true;
+}
+
 static void otaWindow(unsigned minutes, bool verifyOnly = false) {
   OtaConfig config{};
   if (minutes < 1 || minutes > 15 || !readOta(config)) {
@@ -75,13 +148,8 @@ static void otaWindow(unsigned minutes, bool verifyOnly = false) {
   char host[24], identity[72];
   snprintf(host, sizeof(host), "mcp-%016llx", devEUI);
   Serial.println("[OTA1] Connecting");
-  WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(host);
-  WiFi.begin(config.ssid, config.wifi);
-  uint32_t start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 30000UL) delay(50);
-  if (WiFi.status() == WL_CONNECTED) {
+  if (connectOta(config, host, !verifyOnly)) {
+    uint32_t start;
     WiFiUDP probe;
     if (!probe.begin(3234)) {
       Serial.println("[OTA1] Identity port failed");

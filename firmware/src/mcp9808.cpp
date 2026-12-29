@@ -200,6 +200,7 @@ void setup() {
                     ((uint64_t)mac[2] << 40) | (0xFFFEULL << 24) |
                     ((uint64_t)mac[3] << 16) | ((uint64_t)mac[4] << 8) | mac[5];
   Serial.printf("\nMCP9808 bench | DevEUI %016llX | interval %u s\n", devEUI, BENCH_INTERVAL);
+  WiFi.onEvent(recordDisconnect, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   reportOtaBoot();
   Wire.begin(MCP_PIN_SDA, MCP_PIN_SCL);
   networkReady = startRadio(devEUI);
