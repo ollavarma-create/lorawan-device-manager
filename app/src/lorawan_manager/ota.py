@@ -5,8 +5,11 @@ import re
 import sys
 
 from PySide6.QtCore import QProcess, QTimer, Qt
-from PySide6.QtWidgets import (QDialog, QFormLayout, QLabel, QLineEdit, QMessageBox,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QPushButton, QSpinBox)
+
+
+from .passwords import password_field
 
 
 def config_packet(eui, ssid, wifi, password):
@@ -22,6 +25,57 @@ def config_packet(eui, ssid, wifi, password):
     return f"CFG1 {eui} {' '.join(fields)}\n".encode()
 
 
+class CredentialReview(QDialog):
+    def __init__(self, parent, target):
+        super().__init__(parent)
+        self.target = target
+        self.setWindowTitle("Review Wi-Fi and OTA settings")
+        self.resize(580, 300)
+        form = QFormLayout(self)
+        device = QLabel()
+        device.setTextFormat(Qt.TextFormat.PlainText)
+        device.setText(f"{parent.plan['name']} · {target}")
+        form.addRow("USB device", device)
+        self.ssid = QLineEdit(parent.settings.ssid.text())
+        form.addRow("Wi-Fi SSID", self.ssid)
+        self.wifi = password_field(form, "Wi-Fi password", "Password for the 2.4 GHz network.")
+        self.ota = password_field(form, "OTA password", "Separate password used when uploading firmware.")
+        self.wifi.setText(parent.settings.wifi_password.text())
+        self.ota.setText(parent.settings.ota_password.text())
+        note = QLabel("These are the values to send from this computer. Writing replaces the board's "
+                      "Wi-Fi and OTA settings. Corrections apply to this session. Save separately in "
+                      "ChirpStack connections to update the system credential store.")
+        note.setWordWrap(True)
+        form.addRow(note)
+        self.warning = QLabel()
+        self.warning.setWordWrap(True)
+        form.addRow(self.warning)
+        for field in (self.ssid, self.wifi, self.ota):
+            field.textChanged.connect(self.check_spaces)
+        self.check_spaces()
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        write = buttons.button(QDialogButtonBox.StandardButton.Save)
+        write.setText("Write to ESP32 via USB")
+        write.setAutoDefault(False)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def check_spaces(self):
+        names = [name for name, field in (("SSID", self.ssid), ("Wi-Fi password", self.wifi),
+                                          ("OTA password", self.ota)) if field.text() != field.text().strip()]
+        self.warning.setText("Leading or trailing spaces will be preserved in " + ", ".join(names) if names else "")
+
+    def accept(self):
+        try:
+            self.packet = config_packet(self.target, self.ssid.text(), self.wifi.text(), self.ota.text())
+        except ValueError as error:
+            self.warning.setText(str(error))
+            return
+        super().accept()
+
+
 class OtaDialog(QDialog):
     def __init__(self, bench):
         super().__init__(bench)
@@ -29,6 +83,7 @@ class OtaDialog(QDialog):
         self.plan = bench.plan
         self.settings = bench.settings
         self.eui = self.plan.get("ota_eui", "")
+        self.connection_failed = False
         self.pending = ""
         self.request = None
         self.setWindowTitle("Wi-Fi OTA · MCP9808")
@@ -133,6 +188,10 @@ class OtaDialog(QDialog):
         if not line.startswith("[OTA1] "):
             return
         self.log.appendPlainText(line)
+        if line == "[OTA1] Connecting":
+            self.connection_failed = False
+        elif line == "[OTA1] Wi-Fi connection failed":
+            self.connection_failed = True
         board = re.fullmatch(r"\[OTA1\] BOARD ([a-f0-9]{16}) (SET|EMPTY)", line)
         if board and self.pending == "identify":
             self.timer.stop()
@@ -141,25 +200,22 @@ class OtaDialog(QDialog):
             if any(self.plan.get(key) and self.plan[key] != target for key in ("dev_eui", "ota_eui")):
                 self.status.setText("DevEUI mismatch. No settings sent.")
                 return
-            ssid = self.settings.ssid.text()
-            try:
-                packet = config_packet(target, ssid, self.settings.wifi_password.text(),
-                                       self.settings.ota_password.text())
-            except ValueError as error:
-                self.status.setText(str(error))
-                return
-            if self.confirm(f"Bind {self.plan['name']} to {target} for OTA and write credentials for "
-                            f"{ssid} over USB? Existing Wi-Fi and OTA settings will be replaced."):
+            review = CredentialReview(self, target)
+            if review.exec():
                 self.target = target
-                self.usb("save", packet)
+                self.settings.ssid.setText(review.ssid.text())
+                self.settings.wifi_password.setText(review.wifi.text())
+                self.settings.ota_password.setText(review.ota.text())
+                self.usb("save", review.packet)
             else:
                 self.status.setText("Cancelled. No credentials sent.")
+            review.deleteLater()
         elif self.pending == "save" and line == f"[OTA1] SAVED {self.target}":
             self.timer.stop()
             self.eui = self.plan["ota_eui"] = self.target
             self.bench.save()
             self.update_identity()
-            self.status.setText("Credentials saved. Start OTA via USB or queue a downlink.")
+            self.status.setText("ESP32 verified the saved values. Start OTA via USB to test Wi-Fi. The upload tests the OTA password.")
         elif self.pending in ("start", "save", "identify") and line != "[OTA1] Connecting":
             self.timer.stop()
             self.busy("")
@@ -168,7 +224,11 @@ class OtaDialog(QDialog):
             self.host.setText(line.split()[2])
             self.status.setText("Wi-Fi ready. Start the upload now.")
         elif line == "[OTA1] Closed":
-            self.status.setText("Window closed. Open another window before uploading.")
+            if self.connection_failed:
+                self.status.setText("Wi-Fi failed before obtaining an IP address. Review SSID and Wi-Fi password "
+                                    "under Configure Wi-Fi and OTA via USB. Check 2.4 GHz and DHCP.")
+            else:
+                self.status.setText("Window closed. Open another window before uploading.")
 
     def queue(self):
         s = self.settings

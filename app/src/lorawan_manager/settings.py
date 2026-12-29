@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 
+from .passwords import password_field
 from .chirpstack import PROFILE_NAME, codec_script, downlink_payload
 
 
@@ -135,11 +136,8 @@ class SettingsDialog(QDialog):
         drain_form.addRow(self.queue_button)
 
         self.ssid = self.field(form, "OTA Wi-Fi SSID", "The existing Wi-Fi network the ESP32 joins during an update.")
-        self.wifi_password = self.field(form, "Wi-Fi password", "The password for that Wi-Fi network.", secret=True)
-        self.ota_password = self.field(
-            form, "OTA password", "The separate password used by ArduinoOTA to authenticate the updater.",
-            secret=True,
-        )
+        self.wifi_password = password_field(form, "Wi-Fi password", "The password for this Wi-Fi network.")
+        self.ota_password = password_field(form, "OTA password", "The separate password for ArduinoOTA.")
         save_wifi = QPushButton("Save Wi-Fi and OTA passwords")
         save_wifi.setToolTip("Store one network in the system credential store. Replaces the previous network. "
                              "Use Build / USB → Wi-Fi OTA to write them to the board.")

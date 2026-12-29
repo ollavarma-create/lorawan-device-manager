@@ -5,10 +5,10 @@ import unittest
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
 from lorawan_manager.inventory import catalog, pin_defaults
-from lorawan_manager.ota import OtaDialog, config_packet
+from lorawan_manager.ota import CredentialReview, OtaDialog, config_packet
 from lorawan_manager.ota_upload import verify_boot, verify_target
 from lorawan_manager.temperature import TemperatureBench
 
@@ -67,9 +67,37 @@ class OtaTests(unittest.TestCase):
         bench.handle_line("[OTA1] BOARD 020000fffe000002 EMPTY")
         self.assertEqual(bench.serial.write.call_count, 1)
         dialog.configure.click()
-        with patch.object(dialog, "confirm", return_value=True):
+        with patch.object(CredentialReview, "exec", return_value=0):
             bench.handle_line(f"[OTA1] BOARD {self.eui} EMPTY")
-        self.assertTrue(bench.serial.write.call_args.args[0].startswith(b"CFG1 "))
+        self.assertEqual(bench.serial.write.call_count, 2)
+        dialog.configure.click()
+
+        def review(window):
+            wifi, ota = window.findChildren(QPushButton)[:2]
+            masked, visible = QLineEdit.EchoMode.Password, QLineEdit.EchoMode.Normal
+            self.assertEqual(window.wifi.echoMode(), masked)
+            self.assertEqual(window.ota.echoMode(), masked)
+            for button, field, other in [(wifi, window.wifi, window.ota), (ota, window.ota, window.wifi)]:
+                button.pressed.emit()
+                self.assertEqual(field.echoMode(), visible)
+                self.assertEqual(other.echoMode(), masked)
+                button.released.emit()
+                self.assertEqual(field.echoMode(), masked)
+            window.wifi.setText("bad")
+            window.accept()
+            self.assertFalse(window.result())
+            window.wifi.setText("corrected ")
+            self.assertIn("Wi-Fi password", window.warning.text())
+            window.ota.setText("corrected-ota")
+            window.accept()
+            return window.result()
+
+        with patch.object(CredentialReview, "exec", review):
+            bench.handle_line(f"[OTA1] BOARD {self.eui} EMPTY")
+        self.assertEqual(bench.serial.write.call_args.args[0],
+                         config_packet(self.eui, "Test network", "corrected ", "corrected-ota"))
+        self.assertEqual(settings.ota_password.text(), "corrected-ota")
+        self.assertNotIn("corrected", dialog.log.toPlainText())
         save.assert_not_called()
         bench.handle_line(f"[OTA1] SAVED {self.eui}")
         save.assert_called_once()
@@ -80,5 +108,9 @@ class OtaTests(unittest.TestCase):
         bench.handle_line("[OTA1] READY 192.0.2.1 5")
         self.assertEqual(dialog.host.text(), "192.0.2.1")
         self.assertTrue(dialog.upload.isEnabled())
+        bench.handle_line("[OTA1] Connecting")
+        bench.handle_line("[OTA1] Wi-Fi connection failed")
+        bench.handle_line("[OTA1] Closed")
+        self.assertIn("DHCP", dialog.status.text())
         dialog.close()
         bench.close()
