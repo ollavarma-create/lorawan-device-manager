@@ -42,6 +42,32 @@ class SettingsFleetTests(unittest.TestCase):
         self.addCleanup(w.close)
         return w
 
+    def test_drain_tools_are_separate_from_connections(self):
+        w = self.window()
+        fleet, settings = w.fleet, w.settings
+        for sensor, encoding in [("switch", "drain-v1"), ("mcp9808", "mcp9808-v1")]:
+            fleet.store.save(dict(name=sensor, board="devkit", power="Normal", sensor=sensor,
+                                  encoding=encoding, seconds=60))
+        fleet.reload()
+        plans = fleet.tree.topLevelItem(0)
+        fleet.tree.setCurrentItem(plans.child(0))
+        self.assertFalse(fleet.drain.isHidden())
+        fleet.drain.click()
+        self.assertTrue(settings.create_button.isVisible())
+        self.assertTrue(settings.queue_button.isVisible())
+        self.assertFalse(settings.token.isVisible())
+        settings.close()
+        fleet.tree.setCurrentItem(plans.child(1))
+        self.assertTrue(fleet.drain.isHidden())
+        self.assertFalse(fleet.temperature.isHidden())
+        settings.open_connections()
+        self.assertTrue(settings.token.isVisible())
+        self.assertTrue(settings.ssid.isVisible())
+        self.assertTrue(settings.refresh.isVisible())
+        for control in (settings.profile, settings.create_button, settings.check_button, settings.queue_button):
+            self.assertFalse(control.isVisible())
+        settings.close()
+
     def test_passwords(self):
         first = self.window()
         self.assertFalse(first.findChildren(QTabWidget))

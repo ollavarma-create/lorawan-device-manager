@@ -117,7 +117,9 @@ Syötä OTA:ta varten olemassa olevan Wi-Fi-verkon nimi ja salasana sekä erilli
 
 ### Salaojan pöytäprofiili ja downlink-komennot
 
-**Check selected profile** vertaa radion asetuksia ja JavaScript-dekooderia salaojan pöytätestimalliin. Jos dekooderi poikkeaa mallista, yhteensopivuutta ei vahvisteta. **Create drain bench profile…** näyttää mallin ja pyytää vahvistuksen ennen tallennusta tenantille. Jos samanniminen ja yhteensopiva profiili löytyy, sovellus käyttää sitä. Käsin luotaessa **Copy drain decoder** kopioi koodin ChirpStackin Custom JavaScript -kenttään.
+Testaa ensin yhteys kohdassa **ChirpStack connections… → Test connection**. Sulje asetukset, valitse paikallinen salaojan pöytätestisuunnitelma ja avaa **Drain tools…**. Tarkista käytössä oleva palvelin ja tenant ennen muutoksia.
+
+**Check drain profile** vertaa radion asetuksia ja JavaScript-dekooderia salaojan pöytätestimalliin. Jos dekooderi poikkeaa mallista, yhteensopivuutta ei vahvisteta. **Create drain bench profile…** näyttää mallin ja pyytää vahvistuksen ennen tallennusta tenantille. Jos samanniminen ja yhteensopiva profiili löytyy, sovellus käyttää sitä. Käsin luotaessa **Copy drain decoder** kopioi koodin ChirpStackin Custom JavaScript -kenttään.
 
 Kun laite on rekisteröity yhteensopivalla profiililla, valitse sovellus, paina **Load devices for downlink** ja valitse laite nimen ja DevEUI:n perusteella. Sovellus pyytää vahvistuksen ja lisää kuittaamattoman fPort 1 -komennon nykyiseen ChirpStack-jonoon.
 

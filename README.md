@@ -117,7 +117,9 @@ Enter the existing Wi-Fi network's SSID, Wi-Fi password, and separate OTA passwo
 
 ### Drain bench profile and downlinks
 
-Use **Check selected profile** to compare the radio settings and JavaScript codec with the drain bench template. A different script is reported as unverified. **Create drain bench profile…** previews the template and asks for confirmation before writing it to the tenant. A matching existing profile with the template name is reused. For manual setup, **Copy drain decoder** copies the code for ChirpStack's Custom JavaScript codec.
+Run **ChirpStack connections… → Test connection**, close the settings window, select a local drain bench plan and open **Drain tools…**. Check the active server and tenant before making changes.
+
+Use **Check drain profile** to compare the radio settings and JavaScript codec with the drain bench template. A different script is reported as unverified. **Create drain bench profile…** previews the template and asks for confirmation before writing it to the tenant. A matching existing profile with the template name is reused. For manual setup, **Copy drain decoder** copies the code for ChirpStack's Custom JavaScript codec.
 
 After the device is registered with the compatible profile, select its application, click **Load devices for downlink**, and select the device by name and DevEUI. The app asks for confirmation and adds an unconfirmed fPort 1 item to the existing ChirpStack queue.
 

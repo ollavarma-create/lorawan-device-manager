@@ -33,9 +33,13 @@ class Fleet(QWidget):
         self.temperature.clicked.connect(self.open_temperature)
         for button in (new, self.edit, self.clone, self.temperature):
             actions.addWidget(button)
+        self.drain = QPushButton("Drain tools…")
+        self.drain.setToolTip("Manage drain bench profiles, copy the decoder or queue a drain command.")
+        self.drain.clicked.connect(settings.open_drain)
+        actions.addWidget(self.drain)
         actions.addStretch()
         sync = QPushButton("ChirpStack connections…")
-        sync.clicked.connect(settings.open)
+        sync.clicked.connect(settings.open_connections)
         actions.addWidget(sync)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Device / application", "Hardware or profile", "Power / last seen (UTC)", "Status"])
@@ -86,6 +90,9 @@ class Fleet(QWidget):
         self.selected = row.data(0, Qt.ItemDataRole.UserRole) if row else None
         self.edit.setEnabled(bool(self.selected))
         self.clone.setEnabled(bool(self.selected))
+        drain = bool(self.selected and self.selected[1].get("encoding") == "drain-v1")
+        self.drain.setVisible(drain)
+        self.temperature.setVisible(not drain)
         self.temperature.setEnabled(bool(self.selected and self.selected[1]["sensor"] == "mcp9808"))
         if self.selected:
             plan = self.selected[1]
