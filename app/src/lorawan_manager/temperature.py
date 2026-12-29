@@ -7,11 +7,12 @@ import serial
 from PySide6.QtCore import QTimer, QProcess, QProcessEnvironment, Qt
 from PySide6.QtGui import QCloseEvent, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
+    QApplication, QHBoxLayout, QComboBox, QDialog, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
 )
 from serial.tools import list_ports
 
 from .inventory import validate_pins
+from .provision import ProvisionDialog
 from .usb_ports import check_access, port_choices, upload_error
 
 
@@ -35,10 +36,12 @@ def build_flags(plan):
 
 
 class TemperatureBench(QDialog):
-    def __init__(self, parent, project: Path, plan, choose_target=None):
+    def __init__(self, parent, project: Path, plan, choose_target=None, settings=None, save=None):
         super().__init__(parent)
         self.setWindowTitle(f"MCP9808 bench · {plan['name']}")
         self.resize(690, 480)
+        self.plan, self.settings, self.save = plan, settings, save
+        self.wizard = None
         self.project = project
         self.binary = project / "firmware/.pio/build/mcp9808_bench/firmware.bin"
         layout = QVBoxLayout(self)
@@ -47,12 +50,12 @@ class TemperatureBench(QDialog):
         wiring.setWordWrap(True)
         layout.addWidget(wiring)
         note = QLabel("Connect the 868 MHz antenna before powering the radio. "
-                      "Without a local AppKey, read temperatures over USB at 115200 baud.")
+                      "Upload once, start the monitor and use Provision device to install OTAA keys.")
         note.setWordWrap(True)
         layout.addWidget(note)
         if choose_target:
             target = QPushButton("ChirpStack application and profile…")
-            target.setToolTip("Select the target for this local plan. Registration is manual.")
+            target.setToolTip("Select the target for this local plan. Use Provision device to register.")
             target.clicked.connect(choose_target)
             layout.addWidget(target)
         copy = QPushButton("Copy MCP9808 ChirpStack decoder")
@@ -82,6 +85,19 @@ class TemperatureBench(QDialog):
                                 "Close any other serial monitor first.")
         self.monitor.clicked.connect(self.toggle_monitor)
         layout.addWidget(self.monitor)
+        self.provision = QPushButton("Provision device…")
+        self.provision.setToolTip("Run Test connection first. Read DevEUI over USB, check the profile "
+                                  "and confirm before registering a new device.")
+        self.provision.clicked.connect(self.open_provision)
+        layout.addWidget(self.provision)
+        row = QHBoxLayout()
+        self.indicators = {}
+        for name in ("ESP32", "MCP9808", "RFM95W", "OTAA", "ChirpStack"):
+            label = QLabel()
+            self.indicators[name] = label
+            row.addWidget(label)
+        layout.addLayout(row)
+        self.reset_indicators()
         self.status = QLabel("Ready")
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -100,6 +116,47 @@ class TemperatureBench(QDialog):
         self.process.finished.connect(self.done_build)
         self.process.errorOccurred.connect(self.process_error)
 
+    def reset_indicators(self):
+        for name in self.indicators:
+            self.indicate(name, None, "Waiting")
+
+    def indicate(self, name, ok, detail):
+        label = self.indicators[name]
+        icon, color = {True: ("✓", "#188943"), False: ("✗", "#da4539"),
+                       None: ("○", "#948359")}[ok]
+        label.setText(f"{icon} {name} {detail}")
+        label.setStyleSheet(f"border-bottom: 3px solid {color}; padding: 3px")
+
+    def handle_line(self, line):
+        if line.startswith("MCP9808 bench |") or line.startswith("[USB1] ") and " READY " in line:
+            self.indicate("ESP32", True, "OK")
+        elif line.startswith("[RFM95W] begin "):
+            self.indicate("RFM95W", line.endswith(" 0"), line.split()[-1][:6])
+        elif line.startswith("[MCP9808] "):
+            valid = " C | fPort 2 | " in line
+            self.indicate("MCP9808", valid, line.split()[1][:9] + " °C" if valid else "Error")
+        elif line.startswith("[OTAA] "):
+            if "No key" in line:
+                self.indicate("OTAA", None, "No key")
+            else:
+                joined = line == "[OTAA] Joined"
+                self.indicate("OTAA", joined, "Joined" if joined else "Failed")
+        if self.wizard:
+            self.wizard.receive(line)
+
+    def open_provision(self):
+        if not self.settings or not self.settings.connected or not self.settings.credential_scope():
+            self.status.setText("Open ChirpStack connections and run Test connection before provisioning.")
+            return
+        if self.serial is None:
+            self.toggle_monitor()
+        if self.serial is None:
+            return
+        self.wizard = ProvisionDialog(self, self.plan, self.settings, self.save)
+        self.wizard.exec()
+        self.wizard.deleteLater()
+        self.wizard = None
+
     def toggle_monitor(self):
         if self.serial is not None:
             self.stop_monitor()
@@ -111,10 +168,12 @@ class TemperatureBench(QDialog):
             self.status.setText(problem)
             return
         try:
-            self.serial = serial.Serial(port, 115200, timeout=0)
+            self.serial = serial.Serial(port, 115200, timeout=0, write_timeout=1)
         except (OSError, ValueError) as error:
             self.status.setText(f"Cannot open {port}. Close other serial monitors. {error}")
             return
+        self.partial = ""
+        self.reset_indicators()
         self.log.setMaximumBlockCount(2000)
         self.log.appendPlainText(f"--- {port} · 115200 baud ---")
         self.monitor.setText("Stop serial monitor")
@@ -131,7 +190,14 @@ class TemperatureBench(QDialog):
             return
         if data:
             self.log.moveCursor(QTextCursor.MoveOperation.End)
-            self.log.insertPlainText(data.decode(errors="replace"))
+            lines = (self.partial + data.decode(errors="replace")).split("\n")
+            self.partial = lines.pop()[-512:]
+            for line in lines:
+                line = line.rstrip("\r")
+                if "SET1 " in line:
+                    continue
+                self.log.insertPlainText(line + "\n")
+                self.handle_line(line)
 
     def stop_monitor(self):
         self.poll.stop()
@@ -182,7 +248,7 @@ class TemperatureBench(QDialog):
         self.process.start(sys.executable, args)
 
     def set_busy(self, busy):
-        for widget in (self.build, self.upload, self.port, self.monitor):
+        for widget in (self.build, self.upload, self.port, self.monitor, self.provision):
             widget.setEnabled(not busy)
 
     def read_log(self):

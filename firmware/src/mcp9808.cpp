@@ -6,12 +6,6 @@
 #include <RadioLib.h>
 #include <esp_mac.h>
 
-#if __has_include("mcp9808.local.h")
-#include "mcp9808.local.h"
-#else
-#include "mcp9808.example.h"
-#endif
-
 #ifndef BENCH_INTERVAL
 #define BENCH_INTERVAL 60
 #define MCP_PIN_SDA 21
@@ -32,7 +26,69 @@ static LoRaWANNode node(&radio, &EU868);
 static Preferences preferences;
 static bool networkReady = false;
 static uint32_t lastSample;
-static uint8_t appKey[16] = MCP_APP_KEY;
+static uint64_t devEUI;
+struct Credentials {
+  uint64_t join;
+  uint8_t key[16];
+};
+static Credentials credentials{};
+static bool storageReady = false;
+static bool fresh = false;
+
+static int nibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+// SET1 <DevEUI> <JoinEUI> <AppKey>. Never echo the input or replace an identity.
+static bool provision(const char *line) {
+  if (!fresh || strlen(line) != 71 || strncmp(line, "SET1 ", 5) ||
+      line[21] != ' ' || line[38] != ' ') return false;
+  Credentials next{};
+  uint64_t target = 0;
+  bool any = false;
+  for (int i = 0; i < 16; ++i) {
+    int a = nibble(line[5+i]), b = nibble(line[22+i]);
+    int hi = nibble(line[39+2*i]), lo = nibble(line[40+2*i]);
+    if (a < 0 || b < 0 || hi < 0 || lo < 0) return false;
+    target = (target << 4) | a;
+    next.join = (next.join << 4) | b;
+    next.key[i] = (hi << 4) | lo;
+    any |= next.key[i] != 0;
+  }
+  if (!any || target != devEUI || !next.join) return false;
+  if (preferences.putBytes("otaa1", &next, sizeof(next)) != sizeof(next)) return false;
+  fresh = false;
+  Credentials check{};
+  return preferences.getBytes("otaa1", &check, sizeof(check)) == sizeof(check) &&
+         !memcmp(&next, &check, sizeof(next));
+}
+
+static void handleUSB() {
+  static char line[80];
+  static size_t n = 0;
+  while (Serial.available()) {
+    int c = Serial.read();
+    if (c == '\n') {
+      line[n] = 0;
+      if (!strcmp(line, "INFO1")) {
+        Serial.printf("[USB1] %016llX %s %u\n", devEUI, fresh ? "READY" : "LOCKED", BENCH_INTERVAL);
+      } else if (provision(line)) {
+        Serial.println("[USB1] SAVED");
+        Serial.flush();
+        ESP.restart();
+      } else {
+        Serial.println("[USB1] REJECTED");
+      }
+      memset(line, 0, sizeof(line));
+      n = 0;
+    } else if (n < sizeof(line)-1) {
+      line[n++] = c;
+    }
+  }
+}
 
 static bool readRegister(uint8_t reg, uint16_t &value) {
   Wire.beginTransmission(sensorAddress);
@@ -68,7 +124,9 @@ static bool activate() {
     return false;
   }
   Serial.printf("[join] RadioLib status %d\n", state);
-  return state == RADIOLIB_LORAWAN_NEW_SESSION || state == RADIOLIB_LORAWAN_SESSION_RESTORED;
+  bool joined = state == RADIOLIB_LORAWAN_NEW_SESSION || state == RADIOLIB_LORAWAN_SESSION_RESTORED;
+  Serial.println(joined ? "[OTAA] Joined" : "[OTAA] Join failed");
+  return joined;
 }
 
 static bool startRadio(uint64_t devEUI) {
@@ -77,15 +135,23 @@ static bool startRadio(uint64_t devEUI) {
   Serial.printf("[RFM95W] begin %d\n", state);
   if (state != RADIOLIB_ERR_NONE) return false;
 
-  bool configured = false;
-  for (uint8_t b : appKey) configured |= b != 0;
-  if (!configured) {
-    Serial.println("[OTAA] No key configured. Serial measurements only.");
+  storageReady = preferences.begin("mcp9808", false);
+  if (!storageReady) {
+    Serial.println("[OTAA] NVS unavailable.");
     return false;
   }
-  // A null network key selects LoRaWAN 1.0.x in RadioLib.
-  state = node.beginOTAA(MCP_JOIN_EUI, devEUI, nullptr, appKey);
-  if (state != RADIOLIB_ERR_NONE || !preferences.begin("mcp9808", false)) {
+  if (!preferences.isKey("otaa1")) {
+    fresh = !preferences.isKey("nonces");
+    Serial.println(fresh ? "[OTAA] No key configured. Serial measurements only." :
+                           "[OTAA] Existing nonce state. USB provisioning locked.");
+    return false;
+  }
+  if (preferences.getBytes("otaa1", &credentials, sizeof(credentials)) != sizeof(credentials)) {
+    Serial.println("[OTAA] Invalid credentials in NVS.");
+    return false;
+  }
+  state = node.beginOTAA(credentials.join, devEUI, nullptr, credentials.key);
+  if (state != RADIOLIB_ERR_NONE) {
     Serial.printf("[OTAA] Initialization failed (%d). Check NVS.\n", state);
     return false;
   }
@@ -121,7 +187,7 @@ void setup() {
   delay(600);
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
-  uint64_t devEUI = ((uint64_t)mac[0] << 56) | ((uint64_t)mac[1] << 48) |
+  devEUI = ((uint64_t)mac[0] << 56) | ((uint64_t)mac[1] << 48) |
                     ((uint64_t)mac[2] << 40) | (0xFFFEULL << 24) |
                     ((uint64_t)mac[3] << 16) | ((uint64_t)mac[4] << 8) | mac[5];
   Serial.printf("\nMCP9808 bench | DevEUI %016llX | interval %u s\n", devEUI, BENCH_INTERVAL);
@@ -131,6 +197,7 @@ void setup() {
 }
 
 void loop() {
+  handleUSB();
   if (millis() - lastSample >= intervalMs) sample();
   delay(10);
 }

@@ -105,19 +105,22 @@ class Fleet(QWidget):
     def open_temperature(self):
         identifier, plan = self.selected
 
+        def save():
+            self.store.save(plan, identifier)
+            self.tree.currentItem().setData(0, Qt.ItemDataRole.UserRole, (identifier, plan))
+
         def choose_target():
             editor = TargetDialog(dialog, self.target_servers(), plan)
             if editor.exec():
                 plan.update(scope=editor.server.currentData(), application=editor.application.currentData(),
                             profile=editor.profile.currentData())
-                self.store.save(plan, identifier)
-                self.tree.currentItem().setData(0, Qt.ItemDataRole.UserRole, (identifier, plan))
+                save()
                 dialog.status.setText(f"Local target saved: {editor.application.currentText()} · "
-                                      f"{editor.profile.currentText()}. Registration is manual.")
+                                      f"{editor.profile.currentText()}. Use Provision device to register.")
             editor.deleteLater()
 
         try:
-            dialog = TemperatureBench(self, self.project, plan, choose_target)
+            dialog = TemperatureBench(self, self.project, plan, choose_target, self.settings, save)
         except ValueError as error:
             QMessageBox.warning(self, "Review device plan", str(error))
             return

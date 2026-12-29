@@ -8,5 +8,9 @@ function decodeUplink(input) {
   if (temp < -40 || temp > 125) {
     return { errors: ["Temperature outside the MCP9808 range"] };
   }
-  return { data: { temp: temp } };
+  var data = { temp: temp };
+  if (input.variables && input.variables.bench_id) {
+    data.bench_sample = input.variables.bench_id + ":" + temp;
+  }
+  return { data: data };
 }

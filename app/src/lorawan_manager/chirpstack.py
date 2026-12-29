@@ -1,4 +1,4 @@
-"""ChirpStack v4 operations for the drain bench setup."""
+"""ChirpStack v4 operations for inventory and bench devices."""
 
 from datetime import datetime, timezone
 import json
@@ -74,6 +74,10 @@ def run(address, tenant, token, tls, operation, **options):
 
         def get_profile(identifier):
             return call(profiles.Get, api.GetDeviceProfileRequest(id=identifier)).device_profile
+
+        if operation.startswith("bench_"):
+            from .commission import commission
+            return commission(operation, options, tenant, call, applications, profiles, devices, profile_list)
 
         if operation in ("catalog", "inventory"):
             apps = list_items(

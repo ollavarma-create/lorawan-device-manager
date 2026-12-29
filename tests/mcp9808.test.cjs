@@ -20,3 +20,9 @@ test("rejects drain data, invalid lengths and impossible temperatures", () => {
     assert.ok(decode({ fPort: 2, bytes }).errors);
   }
 });
+
+test("tag a decoded zero only for commissioned boards", () => {
+  const input = { fPort: 2, bytes: [0, 0], variables: { bench_id: "test" } };
+  assert.equal(decode(input).data.bench_sample, "test:0");
+  assert.equal(decode({ ...input, variables: {} }).data.bench_sample, undefined);
+});

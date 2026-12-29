@@ -47,8 +47,8 @@ class TargetDialog(QDialog, TargetFields):
                 widget.addItem(f"Unavailable ({plan[key]})", plan[key])
                 index = widget.count() - 1
             widget.setCurrentIndex(index)
-        note = QLabel("Save updates the local plan only. Register the DevEUI in ChirpStack "
-                      "and configure JoinEUI and AppKey in mcp9808.local.h separately.")
+        note = QLabel("Save updates the local plan only. Use Provision device "
+                      "to register and install OTAA credentials.")
         note.setWordWrap(True)
         form.addRow(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
