@@ -3,7 +3,8 @@
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, Qt
+import serial
+from PySide6.QtCore import QTimer, QProcess, QProcessEnvironment, Qt
 from PySide6.QtGui import QCloseEvent, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
@@ -34,7 +35,7 @@ def build_flags(plan):
 
 
 class TemperatureBench(QDialog):
-    def __init__(self, parent, project: Path, plan):
+    def __init__(self, parent, project: Path, plan, choose_target=None):
         super().__init__(parent)
         self.setWindowTitle(f"MCP9808 bench · {plan['name']}")
         self.resize(690, 480)
@@ -49,6 +50,11 @@ class TemperatureBench(QDialog):
                       "Without a local AppKey, read temperatures over USB at 115200 baud.")
         note.setWordWrap(True)
         layout.addWidget(note)
+        if choose_target:
+            target = QPushButton("ChirpStack application and profile…")
+            target.setToolTip("Select the target for this local plan. Registration is manual.")
+            target.clicked.connect(choose_target)
+            layout.addWidget(target)
         copy = QPushButton("Copy MCP9808 ChirpStack decoder")
         copy.setToolTip("Use the Custom JavaScript codec in a dedicated MCP9808 EU868 device profile.")
         copy.clicked.connect(self.copy_decoder)
@@ -67,6 +73,15 @@ class TemperatureBench(QDialog):
         self.upload = QPushButton("Build and upload via USB…")
         self.upload.clicked.connect(self.confirm_upload)
         layout.addWidget(self.upload)
+        self.serial = None
+        self.poll = QTimer(self)
+        self.poll.setInterval(50)
+        self.poll.timeout.connect(self.read_serial)
+        self.monitor = QPushButton("Start serial monitor · 115200 baud")
+        self.monitor.setToolTip("Read ESP32 output over USB. Press EN to see DevEUI, radio and sensor startup. "
+                                "Close any other serial monitor first.")
+        self.monitor.clicked.connect(self.toggle_monitor)
+        layout.addWidget(self.monitor)
         self.status = QLabel("Ready")
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -84,6 +99,48 @@ class TemperatureBench(QDialog):
         self.process.readyReadStandardOutput.connect(self.read_log)
         self.process.finished.connect(self.done_build)
         self.process.errorOccurred.connect(self.process_error)
+
+    def toggle_monitor(self):
+        if self.serial is not None:
+            self.stop_monitor()
+            self.status.setText("Monitor stopped. USB port released.")
+            return
+        port = self.port.currentText().strip()
+        problem = check_access(port) if port else "Select a USB port first."
+        if problem:
+            self.status.setText(problem)
+            return
+        try:
+            self.serial = serial.Serial(port, 115200, timeout=0)
+        except (OSError, ValueError) as error:
+            self.status.setText(f"Cannot open {port}. Close other serial monitors. {error}")
+            return
+        self.log.setMaximumBlockCount(2000)
+        self.log.appendPlainText(f"--- {port} · 115200 baud ---")
+        self.monitor.setText("Stop serial monitor")
+        self.port.setEnabled(False)
+        self.status.setText("Listening. Press EN on the ESP32 to see startup and the first measurement.")
+        self.poll.start()
+
+    def read_serial(self):
+        try:
+            data = self.serial.read(4096)
+        except OSError as error:
+            self.stop_monitor()
+            self.status.setText(f"Serial monitor disconnected. {error}")
+            return
+        if data:
+            self.log.moveCursor(QTextCursor.MoveOperation.End)
+            self.log.insertPlainText(data.decode(errors="replace"))
+
+    def stop_monitor(self):
+        self.poll.stop()
+        if self.serial is not None:
+            self.serial.close()
+            self.serial = None
+        self.log.setMaximumBlockCount(0)
+        self.port.setEnabled(True)
+        self.monitor.setText("Start serial monitor · 115200 baud")
 
     def copy_decoder(self):
         try:
@@ -114,6 +171,7 @@ class TemperatureBench(QDialog):
             self.run_platformio(port)
 
     def run_platformio(self, port=None):
+        self.stop_monitor()
         args = ["-m", "platformio", "run", "-d", "firmware", "-e", "mcp9808_bench"]
         self.upload_port = port
         if port:
@@ -124,7 +182,7 @@ class TemperatureBench(QDialog):
         self.process.start(sys.executable, args)
 
     def set_busy(self, busy):
-        for widget in (self.build, self.upload, self.port):
+        for widget in (self.build, self.upload, self.port, self.monitor):
             widget.setEnabled(not busy)
 
     def read_log(self):
@@ -142,12 +200,13 @@ class TemperatureBench(QDialog):
         if code or status != QProcess.ExitStatus.NormalExit or not self.binary.is_file():
             self.status.setText(upload_error(self.upload_port, self.log.toPlainText()))
         elif self.upload_port:
-            self.status.setText("Uploaded. Open the serial monitor at 115200 baud and press EN.")
+            self.status.setText("Uploaded. Click Start serial monitor and press EN on the ESP32.")
         else:
             self.status.setText(str(self.binary))
 
     def reject(self):
         if self.process.state() == QProcess.ProcessState.NotRunning:
+            self.stop_monitor()
             super().reject()
 
     def closeEvent(self, event: QCloseEvent):

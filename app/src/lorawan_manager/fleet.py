@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .editor import DeviceEditor
+from .editor import DeviceEditor, TargetDialog
 from .temperature import TemperatureBench
 from .inventory import Inventory, catalog
 
@@ -92,9 +92,32 @@ class Fleet(QWidget):
             self.tip.setText("Open ChirpStack connections and refresh inventory to load registered devices. "
                              "New device works offline. Server snapshots are read-only.")
 
+    def target_servers(self):
+        servers = self.store.servers()
+        settings = self.settings
+        if settings.connected:
+            servers[settings.credential_scope()] = {
+                key: [(box.itemText(i), box.itemData(i)) for i in range(box.count()) if box.itemData(i)]
+                for key, box in (("applications", settings.application), ("profiles", settings.profile))
+            }
+        return servers
+
     def open_temperature(self):
+        identifier, plan = self.selected
+
+        def choose_target():
+            editor = TargetDialog(dialog, self.target_servers(), plan)
+            if editor.exec():
+                plan.update(scope=editor.server.currentData(), application=editor.application.currentData(),
+                            profile=editor.profile.currentData())
+                self.store.save(plan, identifier)
+                self.tree.currentItem().setData(0, Qt.ItemDataRole.UserRole, (identifier, plan))
+                dialog.status.setText(f"Local target saved: {editor.application.currentText()} · "
+                                      f"{editor.profile.currentText()}. Registration is manual.")
+            editor.deleteLater()
+
         try:
-            dialog = TemperatureBench(self, self.project, self.selected[1])
+            dialog = TemperatureBench(self, self.project, plan, choose_target)
         except ValueError as error:
             QMessageBox.warning(self, "Review device plan", str(error))
             return
@@ -110,7 +133,7 @@ class Fleet(QWidget):
                      or plan["encoding"] not in self.data["sensors"][plan["sensor"]]["formats"]):
             QMessageBox.warning(self, "Missing template", "Restore the original template before editing this plan.")
             return
-        editor = DeviceEditor(self, self.data, self.store.servers(), plan, clone)
+        editor = DeviceEditor(self, self.data, self.target_servers(), plan, clone)
         if editor.exec():
             saved = self.store.save(editor.plan, None if clone else identifier)
             self.reload()

@@ -5,7 +5,59 @@ from PySide6.QtWidgets import (
 from .inventory import pin_defaults, validate_pins
 
 
-class DeviceEditor(QDialog):
+class TargetFields:
+    def add_targets(self, form):
+        self.server = QComboBox()
+        self.server.addItem("Offline", "")
+        for scope in self.servers:
+            self.server.addItem(scope, scope)
+        form.addRow("Server and tenant", self.server)
+        self.application = QComboBox()
+        self.profile = QComboBox()
+        form.addRow("Target application", self.application)
+        form.addRow("Target device profile", self.profile)
+        self.server.currentIndexChanged.connect(self.targets)
+        self.server.setToolTip("Choose a server to load its applications and profiles.")
+        self.application.setToolTip("Choose the application that will contain the device.")
+        self.profile.setToolTip("Choose a profile with the matching payload decoder.")
+        if not self.servers:
+            form.addRow(QLabel("Open ChirpStack connections and run Test connection or Refresh inventory."))
+        self.targets()
+
+    def targets(self):
+        catalog = self.servers.get(self.server.currentData(), {})
+        for box, key in [(self.application, "applications"), (self.profile, "profiles")]:
+            box.clear()
+            box.addItem("Select later", "")
+            for name, identifier in catalog.get(key, []):
+                box.addItem(name, identifier)
+
+
+class TargetDialog(QDialog, TargetFields):
+    def __init__(self, parent, servers, plan):
+        super().__init__(parent)
+        self.setWindowTitle("ChirpStack target · local plan")
+        self.servers = servers
+        form = QFormLayout(self)
+        self.add_targets(form)
+        for widget, key in [(self.server, "scope"), (self.application, "application"),
+                            (self.profile, "profile")]:
+            index = widget.findData(plan[key])
+            if index < 0:
+                widget.addItem(f"Unavailable ({plan[key]})", plan[key])
+                index = widget.count() - 1
+            widget.setCurrentIndex(index)
+        note = QLabel("Save updates the local plan only. Register the DevEUI in ChirpStack "
+                      "and configure JoinEUI and AppKey in mcp9808.local.h separately.")
+        note.setWordWrap(True)
+        form.addRow(note)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+
+class DeviceEditor(QDialog, TargetFields):
     def __init__(self, parent, data, servers, plan=None, clone=False):
         super().__init__(parent)
         self.setWindowTitle("Edit device plan" if plan and not clone else "New device")
@@ -41,15 +93,7 @@ class DeviceEditor(QDialog):
         self.hardware = QLabel()
         self.hardware.setWordWrap(True)
         form.addRow(self.hardware)
-        self.server = QComboBox()
-        self.server.addItem("Offline", "")
-        for scope in servers:
-            self.server.addItem(scope, scope)
-        form.addRow("Server and tenant", self.server)
-        self.application = QComboBox()
-        self.profile = QComboBox()
-        form.addRow("Target application", self.application)
-        form.addRow("Target device profile", self.profile)
+        self.add_targets(form)
         self.notice = QLabel()
         self.notice.setWordWrap(True)
         form.addRow(self.notice)
@@ -60,9 +104,7 @@ class DeviceEditor(QDialog):
         self.template.currentIndexChanged.connect(self.defaults)
         self.board.currentIndexChanged.connect(self.board_changed)
         self.sensor.currentIndexChanged.connect(self.sensor_changed)
-        self.server.currentIndexChanged.connect(self.targets)
         self.defaults()
-        self.targets()
         if plan:
             for widget, key in [(self.template, "template"), (self.board, "board"),
                                 (self.sensor, "sensor"), (self.encoding, "encoding"),
@@ -85,14 +127,6 @@ class DeviceEditor(QDialog):
             combo.addItem(item["name"], key)
         form.addRow(title, combo)
         return combo
-
-    def targets(self):
-        catalog = self.servers.get(self.server.currentData(), {})
-        for box, key in [(self.application, "applications"), (self.profile, "profiles")]:
-            box.clear()
-            box.addItem("Select later", "")
-            for name, identifier in catalog.get(key, []):
-                box.addItem(name, identifier)
 
     def defaults(self):
         spec = self.data["devices"][self.template.currentData()]
