@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
 
 from .editor import DeviceEditor, TargetDialog
 from .temperature import TemperatureBench
-from .inventory import Inventory, catalog
+from .inventory import Inventory, catalog, plan_status
 
 
 class Fleet(QWidget):
@@ -58,12 +58,15 @@ class Fleet(QWidget):
     def reload(self):
         self.tree.clear()
         plans = QTreeWidgetItem(self.tree, ["Local device plans"])
+        servers = self.store.servers()
         for identifier, plan in self.store.plans():
             board = self.data["boards"].get(plan["board"], {})
             row = QTreeWidgetItem(plans, [plan["name"], board.get("name", plan["board"]),
-                                         plan["power"], "Draft"])
+                                         plan["power"], plan_status(plan, servers)])
+            if row.text(3).endswith("*"):
+                row.setToolTip(3, "Inferred from one manager-tagged inventory match by name, application and profile.")
             row.setData(0, Qt.ItemDataRole.UserRole, (identifier, plan))
-        for scope, snapshot in self.store.servers().items():
+        for scope, snapshot in servers.items():
             transport, address, tenant = scope.split("|")
             if self.settings.connections.findData(scope) < 0:
                 self.settings.connections.addItem(f"{address} · {tenant} · {transport}", scope)
@@ -87,7 +90,7 @@ class Fleet(QWidget):
         if self.selected:
             plan = self.selected[1]
             self.tip.setText(f"{plan['sensor']} · {plan['encoding']} · {plan['seconds']} s · "
-                             "Local device plan.")
+                             f"{row.text(3)} · {plan.get('dev_eui') or 'Local device plan'}")
         else:
             self.tip.setText("Open ChirpStack connections and refresh inventory to load registered devices. "
                              "New device works offline. Server snapshots are read-only.")
@@ -107,13 +110,20 @@ class Fleet(QWidget):
 
         def save():
             self.store.save(plan, identifier)
-            self.tree.currentItem().setData(0, Qt.ItemDataRole.UserRole, (identifier, plan))
+            row = self.tree.currentItem()
+            row.setData(0, Qt.ItemDataRole.UserRole, (identifier, plan))
+            row.setText(3, plan_status(plan, self.store.servers()))
+            self.selection_changed()
 
         def choose_target():
             editor = TargetDialog(dialog, self.target_servers(), plan)
             if editor.exec():
-                plan.update(scope=editor.server.currentData(), application=editor.application.currentData(),
-                            profile=editor.profile.currentData())
+                target = dict(scope=editor.server.currentData(), application=editor.application.currentData(),
+                              profile=editor.profile.currentData())
+                if any(plan.get(k) != v for k, v in target.items()):
+                    plan["dev_eui"] = ""
+                    plan.pop("provisioned", None)
+                plan.update(target)
                 save()
                 dialog.status.setText(f"Local target saved: {editor.application.currentText()} · "
                                       f"{editor.profile.currentText()}. Use Provision device to register.")
@@ -138,6 +148,13 @@ class Fleet(QWidget):
             return
         editor = DeviceEditor(self, self.data, self.target_servers(), plan, clone)
         if editor.exec():
+            if plan and not clone and all(
+                    editor.plan[k] == plan[k] for k in ("scope", "application", "profile", "board", "sensor")):
+                for key in ("dev_eui", "provisioned"):
+                    if key in plan:
+                        editor.plan[key] = plan[key]
+            else:
+                editor.plan["dev_eui"] = ""
             saved = self.store.save(editor.plan, None if clone else identifier)
             self.reload()
             plans = self.tree.topLevelItem(0)

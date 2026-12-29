@@ -93,6 +93,7 @@ def run(address, tenant, token, tls, operation, **options):
                     )
                     result["devices"][app_id] = [
                         dict(name=item.name, eui=item.dev_eui, profile=item.device_profile_name,
+                             profile_id=item.device_profile_id,
                              seen=item.last_seen_at.ToJsonString() if item.HasField("last_seen_at") else "Never",
                              tagged=item.tags.get("managed_by") == "lorawan-device-manager")
                         for item in registered

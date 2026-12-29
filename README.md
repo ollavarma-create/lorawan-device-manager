@@ -12,7 +12,8 @@ Install or update the GUI from the repository root with `.venv/bin/python -m pip
 - **Manager tag** means ChirpStack reports `managed_by=lorawan-device-manager`. **External** means this marker is absent. A marker alone cannot verify installed firmware. Hover over the device name for its DevEUI.
 - **New device…** creates a local plan. Choose a starting template, board, power policy, sensor and payload. The application and profile are optional targets from the stored snapshot. **Edit…** updates the plan. **Clone…** creates an independent copy. Changing board or sensor restores suggested pins, so review custom wiring before saving.
 - Try a development board first. Clone the plan and select the solar PCB to see the switched divider on GPIO34 and GPIO32. The divider is active during measurement. Validate the sleep-state voltages and actual current on your board.
-- Templates come from [the YAML catalog](templates/catalog.yaml). Plans and snapshots persist in the local Qt application data directory in `devices.sqlite3`. Saving a plan leaves registered devices and firmware untouched. **Drain bench simulator** still builds the fixed drain target. BME280 precision choices are design previews pending encoder and decoder generation.
+- Templates come from [the YAML catalog](templates/catalog.yaml). Plans and snapshots persist in the local Qt application data directory in `devices.sqlite3`. Saving a plan leaves registered devices and firmware untouched.
+- **Registered** records server registration. **Provisioned** follows USB confirmation or a verified measurement. For older devices use **Refresh inventory**. An asterisk indicates a status inferred from a single manager-tagged match by application, name and profile.
 
 ## MCP9808 temperature bench
 
@@ -85,9 +86,9 @@ Keep the two-byte drain sensor payload. Byte 0 is the water state. Byte 1 is a f
 | Downlink | ChirpStack accepts an interval change into its queue. Device status or later uplink timing confirms the change. Verify that the interval survives reboot. |
 | OTA | A downlink opens Wi-Fi maintenance mode. The app checks target compatibility and partition size, uploads the binary, and verifies the new firmware version and a fresh uplink under the same DevEUI. Settings are retained. |
 
-## Run the bench simulator
+## Run the device manager
 
-With Git, Python, and Node.js available, clone the repository and run the simulator:
+With Git and Python installed, clone the repository and launch the app.
 
 ```sh
 git clone https://github.com/ollavarma-create/lorawan-device-manager.git
@@ -97,7 +98,7 @@ python -m venv .venv
 .venv/bin/lorawan-manager-gui
 ```
 
-Toggle **Switch closed (wet)** to preview the raw payload and the actual ChirpStack codec output. **Build bench firmware** runs PlatformIO and writes `firmware/.pio/build/drain_bench/firmware.bin`. The equivalent CLI command is `.venv/bin/lorawan-manager build`.
+Build the drain bench firmware with `.venv/bin/lorawan-manager build`.
 
 For the physical test, set local credentials before building, fit the antenna, and use USB power. Connect a switch between GPIO27 and ground and leave the electrode drive disconnected. With the radio wired according to the firmware pin definitions, register the device in the ChirpStack test application and load `payloads/drain-v1/decode.js`. Check for `00 32` when open and `01 32` when closed. The bench firmware reads the GPIO and supplies a fixed battery value of 50%. The GUI builds the file. Flashing and ChirpStack registration are manual in this version.
 
@@ -110,9 +111,9 @@ The bench target prints its DevEUI at 115200 baud and uses a 60-second default i
 
 ## Connect to ChirpStack
 
-Open **Settings**. In ChirpStack v4, open the target tenant, select **API Keys**, and create a tenant key. Copy the tenant UUID from its browser URL. Enter the key and the gRPC address in `host:port` format. A typical direct installation uses port 8080. Match **Use TLS** to the endpoint. Use plaintext only on a trusted network. **Test connection** lists the tenant's applications and device profiles.
+Open **ChirpStack connections…**. In ChirpStack v4, open the target tenant, select **API Keys**, and create a tenant key. Copy the tenant UUID from its browser URL. Enter the key and the gRPC address in `host:port` format. A typical direct installation uses port 8080. Match **Use TLS** to the endpoint. Use plaintext only on a trusted network. **Test connection** lists the tenant's applications and device profiles.
 
-Enter the existing Wi-Fi network's SSID, Wi-Fi password, and separate OTA password for later provisioning. The app remembers the address, tenant ID, TLS preference and SSID locally. Wi-Fi and OTA passwords stay in the current session. Select **Remember API key** and **Apply API key preference** to save the ChirpStack token in the system credential store. Reuse an existing token if you still have it. An application groups devices and their integrations. Each registered device uses a tenant-level device profile, which defines its LoRaWAN settings and payload codec. Device registration and USB configuration are separate implementation steps.
+Enter the existing Wi-Fi network's SSID, Wi-Fi password, and separate OTA password for later provisioning. The app remembers the address, tenant ID, TLS preference and SSID locally. Select **Save Wi-Fi and OTA passwords** to store passwords for one network in the system credential store, replacing any previous network. **Forget saved passwords** removes them. The MCP9808 bench uses USB updates. Select **Remember API key** and **Apply API key preference** to save the ChirpStack token in the system credential store. Reuse an existing token if you still have it. An application groups devices and their integrations. Each registered device uses a tenant-level device profile, which defines its LoRaWAN settings and payload codec. Device registration and USB configuration are separate implementation steps.
 
 ### Drain bench profile and downlinks
 

@@ -135,6 +135,8 @@ class ProvisionDialog(QDialog):
             self.status.setText("Choose an application. The first check is read-only.")
         elif self.phase == "write" and line == "[USB1] SAVED":
             self.key = ""
+            self.plan["provisioned"] = True
+            self.save()
             self.phase = "poll"
             self.status.setText("NVS verified. Restarting and waiting for a decoded temperature…")
             self.timer.start(5000)
@@ -208,7 +210,8 @@ class ProvisionDialog(QDialog):
         elif self.operation == "bench_create":
             self.key = result.pop("key")
             self.marker = result["bench_id"]
-            self.plan.update(scope=self.scope, application=result["application"], profile=result["profile"])
+            self.plan.update(scope=self.scope, application=result["application"], profile=result["profile"],
+                             dev_eui=self.eui, provisioned=False)
             self.write_key()
             for box, field, label in ((self.settings.application, "application", "app_name"),
                                       (self.settings.profile, "profile", "profile_name")):
@@ -218,6 +221,9 @@ class ProvisionDialog(QDialog):
         elif "temperature" in result:
             self.key = ""
             self.phase = "done"
+            if not self.plan.get("provisioned"):
+                self.plan["provisioned"] = True
+                self.save()
             self.bench.indicate("ChirpStack", True, f"{result['temperature']:g} °C")
             self.refresh_live()
             self.status.setText(f"ChirpStack decoded {result['temperature']} °C. Close to view the serial log.")

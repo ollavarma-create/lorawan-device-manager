@@ -12,7 +12,8 @@ Asenna tai päivitä käyttöliittymä repositorion juuressa komennolla `.venv/b
 - **Manager tag** tarkoittaa, että ChirpStackissa on merkintä `managed_by=lorawan-device-manager`. **External** tarkoittaa, että merkintä puuttuu. Pelkkä merkintä ei varmista asennettua firmwarea. DevEUI näkyy laitteen nimen työkaluvihjeessä.
 - **New device…** luo paikallisen suunnitelman. Valitse lähtömalli, kortti, virrankäyttö, anturi ja payload. Kohdesovelluksen ja profiilin voi valita haetuista tiedoista myöhemmin. **Edit…** muokkaa suunnitelmaa ja **Clone…** luo siitä itsenäisen kopion. Kortin tai anturin vaihto palauttaa suosituspinnit, joten tarkista oma johdotus ennen tallennusta.
 - Aloita kehityskortilla ja vaihda kopioon aurinkokennolla toimiva piirilevy. Akun mittaukseen ehdotetaan GPIO34:ää ja jakajan maaohjaukseen GPIO32:ta. Jakaja aktivoidaan mittauksen ajaksi. Tarkista lepotilan jännitteet ja virrankulutus omalla kortilla.
-- Mallit luetaan [YAML-luettelosta](templates/catalog.yaml). Suunnitelmat ja laiteluettelot säilyvät Qt:n paikallisessa sovellushakemistossa tiedostossa `devices.sqlite3`. Tallennus vaikuttaa vain paikalliseen suunnitelmaan. **Drain bench simulator** kääntää edelleen kiinteän salaojan pöytätestikohteen. BME280:n tarkkuusvalinnat ovat suunnittelua varten. Enkooderin ja dekooderin generointi tulee myöhemmin.
+- Mallit luetaan [YAML-luettelosta](templates/catalog.yaml). Suunnitelmat ja laiteluettelot säilyvät Qt:n paikallisessa sovellushakemistossa tiedostossa `devices.sqlite3`. Tallennus vaikuttaa vain paikalliseen suunnitelmaan.
+- **Registered** tarkoittaa, että palvelin on rekisteröinyt laitteen. **Provisioned** näkyy USB-kuittauksen tai vahvistetun mittauksen jälkeen. Aiemmin käyttöönotetuille laitteille paina **Refresh inventory**. Tähti tarkoittaa, että tila päätellään sovelluksen, nimen, laiteprofiilin ja hallintatunnisteen perusteella yksikäsitteisestä osumasta.
 
 ## MCP9808-lämpötilan pöytätesti
 
@@ -85,9 +86,9 @@ Säilytetään ensimmäisessä testissä salaojaprojektin kaksitavuinen payload.
 | Downlink | ChirpStack hyväksyy lähetysvälin muutoksen jonoon. Käyttöönotto todennetaan laitteen ilmoittamasta asetuksesta tai seuraavien lähetysten ajoituksesta. Testataan myös uudelleenkäynnistyksen jälkeen. |
 | OTA | Downlink avaa Wi-Fi-huoltotilan. Sovellus tarkistaa build-kohteen ja sovellusosion koon, siirtää binäärin ja todentaa uuden firmwareversion sekä seuraavan uplinkin samalla DevEUI:lla. Asetukset säilyvät. |
 
-## Pöytätestin simulaattori
+## Hallintasovelluksen käynnistys
 
-Kun Git, Python ja Node.js ovat käytettävissä, kloonaa repositorio ja käynnistä simulaattori:
+Kloonaa repositorio ja käynnistä sovellus Gitin ja Pythonin avulla.
 
 ```sh
 git clone https://github.com/ollavarma-create/lorawan-device-manager.git
@@ -97,7 +98,7 @@ python -m venv .venv
 .venv/bin/lorawan-manager-gui
 ```
 
-Valinta **Switch closed (wet)** vaihtaa simuloidun kytkimen tilaa. Näet raakapayloadin ja ChirpStack-dekooderin tuloksen. **Build bench firmware** kääntää tiedoston `firmware/.pio/build/drain_bench/firmware.bin`. Vastaava CLI-komento on `.venv/bin/lorawan-manager build`.
+Salaojan pöytätestiohjelmiston voi kääntää komennolla `.venv/bin/lorawan-manager build`.
 
 Aseta fyysistä testiä varten paikalliset tunnukset ennen käännöstä, kytke antenni ja käytä USB-virtaa. Kytke kytkin GPIO27:n ja maan väliin. Jätä elektrodin heräte irti. Kytke radio firmwaren pinnimääritysten mukaan, rekisteröi laite ChirpStackin testisovellukseen ja lataa dekooderi `payloads/drain-v1/decode.js`. Avoimella kytkimellä odotetaan payloadia `00 32` ja suljetulla `01 32`. Pöytäfirmware lukee GPIO:n ja käyttää kiinteää 50 prosentin akkuarvoa. GUI tuottaa binäärin. USB-ohjelmointi ja ChirpStack-rekisteröinti tehdään tässä versiossa käsin.
 
@@ -110,9 +111,9 @@ Pöytätestikohde tulostaa DevEUI:n nopeudella 115200 baud ja käyttää tuoreil
 
 ## Yhteys ChirpStackiin
 
-Avaa **Settings**. Avaa ChirpStack v4:n käyttöliittymässä käytettävä tenant, valitse **API Keys** ja luo tenantin API-avain. Kopioi tenantin UUID selaimen osoitteesta. Anna avain ja gRPC-osoite muodossa `palvelin:portti`. Tavallisessa suorassa asennuksessa portti on 8080. Valitse **Use TLS** palvelimen asetusten mukaan. Käytä salaamatonta yhteyttä vain luotetussa verkossa. **Test connection** hakee tenantin sovellukset ja laiteprofiilit.
+Avaa **ChirpStack connections…**. Avaa ChirpStack v4:n käyttöliittymässä käytettävä tenant, valitse **API Keys** ja luo tenantin API-avain. Kopioi tenantin UUID selaimen osoitteesta. Anna avain ja gRPC-osoite muodossa `palvelin:portti`. Tavallisessa suorassa asennuksessa portti on 8080. Valitse **Use TLS** palvelimen asetusten mukaan. Käytä salaamatonta yhteyttä vain luotetussa verkossa. **Test connection** hakee tenantin sovellukset ja laiteprofiilit.
 
-Syötä OTA:ta varten olemassa olevan Wi-Fi-verkon nimi ja salasana sekä erillinen OTA-salasana. Osoite, tenantin UUID, TLS-valinta ja verkon nimi muistetaan paikallisesti. Wi-Fi- ja OTA-salasanat säilyvät istunnon ajan. Tallenna ChirpStackin avain käyttöjärjestelmän avainsäilöön valitsemalla **Remember API key** ja painamalla **Apply API key preference**. Voit käyttää aiempaa avainta, jos sen arvo on tallessa. ChirpStack-sovellus ryhmittelee laitteet ja niiden integraatiot. Jokainen laite käyttää tenant-tason laiteprofiilia, joka määrää LoRaWAN-asetukset ja payload-dekooderin. Laitteen rekisteröinti ja USB-asetusten kirjoittaminen toteutetaan erikseen.
+Syötä OTA:ta varten olemassa olevan Wi-Fi-verkon nimi ja salasana sekä erillinen OTA-salasana. Osoite, tenantin UUID, TLS-valinta ja verkon nimi muistetaan paikallisesti. Valitse **Save Wi-Fi and OTA passwords**, jos haluat tallentaa salasanat käyttöjärjestelmän avainsäilöön. Tallennus korvaa aiemman verkon tiedot. **Forget saved passwords** poistaa ne. MCP9808-pöytätesti käyttää USB-päivityksiä. Tallenna ChirpStackin avain käyttöjärjestelmän avainsäilöön valitsemalla **Remember API key** ja painamalla **Apply API key preference**. Voit käyttää aiempaa avainta, jos sen arvo on tallessa. ChirpStack-sovellus ryhmittelee laitteet ja niiden integraatiot. Jokainen laite käyttää tenant-tason laiteprofiilia, joka määrää LoRaWAN-asetukset ja payload-dekooderin. Laitteen rekisteröinti ja USB-asetusten kirjoittaminen toteutetaan erikseen.
 
 ### Salaojan pöytäprofiili ja downlink-komennot
 

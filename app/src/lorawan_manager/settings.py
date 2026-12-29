@@ -17,6 +17,9 @@ from .chirpstack import PROFILE_NAME, codec_script, downlink_payload
 KEYRING_SERVICE = "LoRaWAN Device Manager: ChirpStack"
 
 
+OTA_SERVICE = "LoRaWAN Device Manager: OTA"
+
+
 class SettingsDialog(QDialog):
     inventory_ready = Signal(str, dict)
 
@@ -122,9 +125,17 @@ class SettingsDialog(QDialog):
             form, "OTA password", "The separate password used by ArduinoOTA to authenticate the updater.",
             secret=True,
         )
-        note = QLabel("Wi-Fi and OTA passwords stay in this session. The API key can be remembered in the system credential store.")
-        note.setWordWrap(True)
-        form.addRow(note)
+        save_wifi = QPushButton("Save Wi-Fi and OTA passwords")
+        save_wifi.setToolTip("Store one network in the system credential store. Replaces the previous network. "
+                             "These settings are not sent to the MCP9808 bench.")
+        save_wifi.clicked.connect(self.save_wifi)
+        forget_wifi = QPushButton("Forget saved passwords")
+        forget_wifi.setToolTip("Remove the saved Wi-Fi and OTA passwords. The API key is separate.")
+        forget_wifi.clicked.connect(self.forget_wifi)
+        form.addRow(forget_wifi, save_wifi)
+        self.wifi_status = QLabel("Passwords are session-only until saved in the system credential store.")
+        self.wifi_status.setWordWrap(True)
+        form.addRow(self.wifi_status)
         close = QPushButton("Close")
         close.clicked.connect(self.close)
         layout.addWidget(close)
@@ -132,6 +143,8 @@ class SettingsDialog(QDialog):
         self.address.setText(self.preferences.value("address", ""))
         self.tenant.setText(self.preferences.value("tenant", ""))
         self.ssid.setText(self.preferences.value("ssid", ""))
+        self.ssid.textChanged.connect(self.load_wifi)
+        self.load_wifi()
         self.tls.setChecked(self.preferences.value("tls", True, type=bool))
         for field in (self.address, self.tenant, self.token):
             field.textChanged.connect(self.clear_catalog)
@@ -158,6 +171,50 @@ class SettingsDialog(QDialog):
         self.tenant.editingFinished.connect(self.refresh_token)
         self.tls.toggled.connect(self.refresh_token)
         self.refresh_token()
+
+    def load_wifi(self):
+        self.wifi_password.clear()
+        self.ota_password.clear()
+        self.wifi_status.setText("Passwords are session-only until saved.")
+        if self.ssid.text() != self.preferences.value("saved_wifi_ssid", "") or not self.ssid.text():
+            return
+        try:
+            record = json.loads(keyring.get_password(OTA_SERVICE, "default") or "{}")
+            if not isinstance(record, dict) or record.get("ssid") != self.ssid.text():
+                raise ValueError
+            self.wifi_password.setText(record["wifi"])
+            self.ota_password.setText(record["ota"])
+        except (KeyringError, ValueError, TypeError, KeyError):
+            self.wifi_status.setText("Could not load saved credentials. Check your system credential store.")
+            return
+        self.wifi_status.setText("Wi-Fi and OTA credentials restored from the system credential store.")
+
+    def save_wifi(self):
+        ssid = self.ssid.text()
+        wifi, ota = self.wifi_password.text(), self.ota_password.text()
+        if not ssid or not (wifi or ota):
+            self.wifi_status.setText("Enter the SSID and at least one password.")
+            return
+        try:
+            keyring.set_password(OTA_SERVICE, "default", json.dumps(dict(ssid=ssid, wifi=wifi, ota=ota)))
+        except KeyringError:
+            self.wifi_status.setText("Could not save credentials. Passwords remain in this session only.")
+            return
+        self.preferences.setValue("saved_wifi_ssid", ssid)
+        self.save_preferences()
+        self.wifi_status.setText("Wi-Fi and OTA credentials saved in the system credential store.")
+
+    def forget_wifi(self):
+        try:
+            if keyring.get_password(OTA_SERVICE, "default") is not None:
+                keyring.delete_password(OTA_SERVICE, "default")
+        except KeyringError:
+            self.wifi_status.setText("Could not remove saved credentials. Check the system credential store.")
+            return
+        self.preferences.remove("saved_wifi_ssid")
+        self.wifi_password.clear()
+        self.ota_password.clear()
+        self.wifi_status.setText("Saved Wi-Fi and OTA passwords removed.")
 
     def select_server(self, index):
         scope = self.connections.itemData(index)

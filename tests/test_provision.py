@@ -187,6 +187,8 @@ class ProvisionTests(unittest.TestCase):
             dialog.action.click()
             wait_for("write")
         save.assert_called_once()
+        self.assertEqual(plan["dev_eui"], self.eui)
+        self.assertFalse(plan["provisioned"])
         self.assertEqual(plan["profile"], "profile")
         key = self.devices.keys.nwk_key
         self.assertEqual(os.read(master, 128).decode(), f"SET1 {self.eui} {dialog.join.text()} {key}\n")
@@ -203,6 +205,8 @@ class ProvisionTests(unittest.TestCase):
         os.write(master, b"[USB1] SAVED\n[OTAA] Joined\n")
         bench.read_serial()
         self.assertEqual(dialog.key, "")
+        self.assertTrue(plan["provisioned"])
+        self.assertEqual(save.call_count, 2)
         dialog.timer.stop()
         dialog.poll()
         wait_for("done")

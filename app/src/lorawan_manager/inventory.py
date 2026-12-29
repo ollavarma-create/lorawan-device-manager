@@ -34,6 +34,21 @@ def validate_pins(pins):
     return ""
 
 
+def plan_status(plan, servers):
+    if plan.get("dev_eui"):
+        return "Provisioned" if plan.get("provisioned") else "Registered"
+    # Older plans only saved the target IDs. Infer a display status, never an identity for writes.
+    if ("dev_eui" not in plan and plan.get("sensor") == "mcp9808"
+            and plan.get("profile") and plan.get("application")):
+        snapshot = servers.get(plan.get("scope"), {})
+        devices = snapshot.get("devices", {}).get(plan["application"], [])
+        matches = [item for item in devices if item.get("tagged") and item["name"] == plan["name"]
+                   and item.get("profile_id") == plan["profile"]]
+        if len(matches) == 1:
+            return "Provisioned*" if matches[0].get("seen") not in (None, "", "Never") else "Registered*"
+    return "Draft"
+
+
 class Inventory:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
