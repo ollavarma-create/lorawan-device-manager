@@ -12,6 +12,13 @@ struct OtaConfig {
   char password[64];
 };
 
+// src/mcp_ota.h — heti #include-rivien jälkeen, FUNKTIOIDEN ULOGOPULE
+void dumpSsid(const char* label, const char* ssid) {
+  Serial.printf("[WiFi] %s len=%u: ", label, (unsigned)strlen(ssid));
+  for (size_t i = 0; i < strlen(ssid); i++) Serial.printf("%02x ", (unsigned char)ssid[i]);
+  Serial.println();
+}
+
 static bool readOta(OtaConfig &config) {
   Preferences store;
   if (!store.begin("mcp-wifi", true)) return false;
@@ -89,16 +96,28 @@ static const char *authLabel(wifi_auth_mode_t mode) {
 }
 
 static void checkTarget(const char *ssid) {
-  Serial.println("[WiFi] Scanning for configured 2.4 GHz network");
-  int count = WiFi.scanNetworks(false, true, false, 250, 0, ssid);
-  if (count < 0) Serial.println("[WiFi] Scan failed; trying connection");
-  if (count == 0) Serial.println("[WiFi] Target not detected; trying connection");
-  for (int i = 0; i < count && i < 5; i++) {
-    Serial.printf("[WiFi] Target found: channel=%d RSSI=%d dBm auth=%s\n",
-                  (int)WiFi.channel(i), (int)WiFi.RSSI(i), authLabel(WiFi.encryptionType(i)));
+  WiFi.setSleep(false);
+
+  int n = WiFi.scanNetworks(false, true, false, 250);
+
+  Serial.printf("[WiFi] Scan result: %d\n", n);
+  Serial.printf("[WiFi] Looking for '%s'\n", ssid);
+  dumpSsid("target", ssid);              // <-- UUSI RIVI
+
+  for (int i = 0; i < n; ++i) {
+    String name = WiFi.SSID(i);
+
+    Serial.printf("[WiFi] %-24s ch=%2d RSSI=%d %s\n",
+                  name.c_str(),
+                  (int)WiFi.channel(i),
+                  (int)WiFi.RSSI(i),
+                  name == ssid ? "MATCH" : "");
+    if (name == ssid || true) dumpSsid("scan", name.c_str());   // <-- UUSI RIVI
   }
+
   WiFi.scanDelete();
 }
+
 
 static bool connectOta(const OtaConfig &config, const char *host, bool scan) {
   WiFi.persistent(false);
@@ -111,7 +130,10 @@ static bool connectOta(const OtaConfig &config, const char *host, bool scan) {
   if (scan) checkTarget(config.ssid);
   disconnectReason.store(0);
   Serial.println("[WiFi] Joining access point");
+  
   wl_status_t initial = WiFi.begin(config.ssid, config.wifi);
+ 
+
   if (initial == WL_CONNECT_FAILED) Serial.println("[WiFi] WiFi.begin returned WL_CONNECT_FAILED");
   uint32_t start = millis();
   int lastReason = 0;
@@ -138,6 +160,7 @@ static bool connectOta(const OtaConfig &config, const char *host, bool scan) {
                 WiFi.dnsIP().toString().c_str(), (int)WiFi.RSSI());
   return true;
 }
+
 
 static void otaWindow(unsigned minutes, bool verifyOnly = false) {
   OtaConfig config{};

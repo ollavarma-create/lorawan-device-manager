@@ -221,19 +221,28 @@ class SettingsDialog(QDialog):
         self.wifi_status.setText("Wi-Fi and OTA credentials restored from the system credential store.")
 
     def save_wifi(self):
-        ssid = self.ssid.text()
+        ssid = self.ssid.text().strip("\r\n")
         wifi, ota = self.wifi_password.text(), self.ota_password.text()
         if not ssid or not (wifi or ota):
             self.wifi_status.setText("Enter the SSID and at least one password.")
             return
         try:
-            keyring.set_password(OTA_SERVICE, "default", json.dumps(dict(ssid=ssid, wifi=wifi, ota=ota)))
+            keyring.set_password(
+                OTA_SERVICE,
+                "default",
+                json.dumps(dict(ssid=ssid, wifi=wifi, ota=ota))
+            )
         except KeyringError:
-            self.wifi_status.setText("Could not save credentials. Passwords remain in this session only.")
+            self.wifi_status.setText(
+                "Could not save credentials. Passwords remain in this session only."
+            )
             return
         self.preferences.setValue("saved_wifi_ssid", ssid)
         self.save_preferences()
-        self.wifi_status.setText("Wi-Fi and OTA credentials saved in the system credential store.")
+        self.wifi_status.setText(
+            "Wi-Fi and OTA credentials saved in the system credential store."
+        )
+
 
     def forget_wifi(self):
         try:
