@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from serial.tools import list_ports
 
 from .inventory import validate_pins
+from .usb_ports import check_access, port_choices, upload_error
 
 
 def build_flags(plan):
@@ -57,7 +58,9 @@ class TemperatureBench(QDialog):
         layout.addWidget(self.build)
         self.port = QComboBox()
         self.port.setEditable(True)
-        self.port.addItems([port.device for port in list_ports.comports()])
+        self.port.addItems(port_choices(list_ports.comports()))
+        self.port.setToolTip("Select the board's USB port, such as /dev/ttyUSB0 or /dev/ttyACM0. "
+                             "Legacy ttyS ports are hidden. You can enter a port manually.")
         self.port.setCurrentIndex(-1)
         self.port.lineEdit().setPlaceholderText("Select or enter a USB port")
         layout.addWidget(self.port)
@@ -99,6 +102,10 @@ class TemperatureBench(QDialog):
         if not port or port.startswith("-"):
             self.status.setText("Select a USB port first.")
             return
+        problem = check_access(port)
+        if problem:
+            self.status.setText(problem)
+            return
         answer = QMessageBox.question(
             self, "Flash ESP32", f"Replace the firmware on {port} with the MCP9808 bench build?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
@@ -108,7 +115,7 @@ class TemperatureBench(QDialog):
 
     def run_platformio(self, port=None):
         args = ["-m", "platformio", "run", "-d", "firmware", "-e", "mcp9808_bench"]
-        self.uploading = bool(port)
+        self.upload_port = port
         if port:
             args.extend(["-t", "upload", "--upload-port", port])
         self.log.clear()
@@ -133,8 +140,8 @@ class TemperatureBench(QDialog):
         self.read_log()
         self.set_busy(False)
         if code or status != QProcess.ExitStatus.NormalExit or not self.binary.is_file():
-            self.status.setText("PlatformIO failed. Check the log.")
-        elif self.uploading:
+            self.status.setText(upload_error(self.upload_port, self.log.toPlainText()))
+        elif self.upload_port:
             self.status.setText("Uploaded. Open the serial monitor at 115200 baud and press EN.")
         else:
             self.status.setText(str(self.binary))

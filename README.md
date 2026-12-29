@@ -31,6 +31,8 @@ Use a USB-powered ESP32-WROOM-32D development board, an MCP9808 breakout at addr
 5. Copy `firmware/src/mcp9808.example.h` to `firmware/src/mcp9808.local.h`. Set the matching JoinEUI and unique AppKey in display order. Rebuild and upload. Keep the local file and keyed binary private. Check the first unconfirmed uplink and subsequent counter increments. The board saves join nonce state in NVS and joins again after reboot.
 6. The payload on fPort 2 is a signed big-endian integer in sixteenths of a degree Celsius. `01 91` gives 25.0625 °C and `FF AC` gives −5.25 °C in `temp`. The current bench supports USB updates. Drain downlinks and Wi-Fi OTA belong to the separate drain target.
 
+**Linux USB permissions.** The list hides numbered `/dev/ttyS` ports. Manual entry remains available. If you see `Permission denied`, check the port group with `ls -l /dev/ttyUSB0` using your actual port. If the group is `dialout` and you are not a member, run `sudo usermod -aG dialout "$USER"` in a terminal. Log out of the entire desktop session and log back in. Verify membership with `id -nG` and retry the upload.
+
 ## Documentation languages
 
 English is the primary language for development, including code comments, tests, and technical investigations. The README and user guides are maintained as separate English and Finnish documents. The guides will live at `docs/user-guide.md` and `docs/user-guide.fi.md` once the first workflow is available.

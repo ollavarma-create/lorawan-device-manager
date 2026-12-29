@@ -31,6 +31,8 @@ Tarvitset USB-virralla toimivan ESP32-WROOM-32D-kehityskortin, MCP9808-moduulin 
 5. Kopioi `firmware/src/mcp9808.example.h` tiedostoksi `firmware/src/mcp9808.local.h`. Aseta vastaava JoinEUI ja yksilöllinen AppKey näyttöjärjestyksessä. Käännä ja ohjelmoi uudelleen. Pidä avaintiedosto ja avaimen sisältävä binääri yksityisinä. Tarkista ensimmäinen kuittaamaton uplink ja laskurin eteneminen. Laite säilyttää liittymislaskurin NVS:ssä ja liittyy uudelleen käynnistyksessä.
 6. fPortin 2 viesti on etumerkillinen kahden tavun kokonaisluku merkitsevin tavu ensin. Yksikkö on 1/16 °C. `01 91` antaa 25,0625 °C ja `FF AC` −5,25 °C kenttään `temp`. Päivitykset tehdään USB:llä. Salaojan downlink-komennot ja Wi-Fi-OTA kuuluvat erilliseen salaojakohteeseen.
 
+**USB-portin käyttöoikeudet Linuxissa.** Lista piilottaa numeroidut `/dev/ttyS`-portit. Portin voi edelleen kirjoittaa käsin. Jos saat virheen `Permission denied`, tarkista portin ryhmä komennolla `ls -l /dev/ttyUSB0` käyttäen oman porttisi nimeä. Jos ryhmä on `dialout` ja jäsenyys puuttuu, suorita päätteessä `sudo usermod -aG dialout "$USER"`. Kirjaudu kokonaan ulos työpöydältä ja takaisin sisään. Tarkista jäsenyys komennolla `id -nG` ja yritä latausta uudelleen.
+
 ## Dokumentaation kielet
 
 Koodin kommentit, testit, tekniset selvitykset ja muu GitHubin kehitysaineisto kirjoitetaan englanniksi. README ja käyttöohjeet ylläpidetään erillisinä englannin- ja suomenkielisinä tiedostoina. Käyttöohjeet tulevat polkuihin `docs/user-guide.md` ja `docs/user-guide.fi.md`, kun ensimmäinen työnkulku on käytettävissä.
