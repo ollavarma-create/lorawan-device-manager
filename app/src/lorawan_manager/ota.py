@@ -5,16 +5,18 @@ import re
 import sys
 
 from PySide6.QtCore import QProcess, QTimer, Qt
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QMessageBox,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QPushButton, QSpinBox)
 
 
 from .passwords import password_field
+from .ssid import checked_ssid, ssid_hint
 
 
 def config_packet(eui, ssid, wifi, password):
     if not re.fullmatch("[0-9a-f]{16}", eui):
         raise ValueError("Check the USB board first.")
+    ssid = checked_ssid(ssid)
     fields = []
     for name, value, low, high in (("SSID", ssid, 1, 32), ("Wi-Fi password", wifi, 8, 63),
                                    ("OTA password", password, 8, 63)):
@@ -60,6 +62,7 @@ class CredentialReview(QDialog):
         form.addRow("USB device", device)
         self.ssid = QLineEdit(parent.settings.ssid.text())
         form.addRow("Wi-Fi SSID", self.ssid)
+        self.ssid_hint = ssid_hint(form, self.ssid)
         self.wifi = password_field(form, "Wi-Fi password", "Password for the 2.4 GHz network.")
         self.ota = password_field(form, "OTA password", "Separate password used when uploading firmware.")
         self.wifi.setText(parent.settings.wifi_password.text())
@@ -85,12 +88,13 @@ class CredentialReview(QDialog):
         form.addRow(buttons)
 
     def check_spaces(self):
-        names = [name for name, field in (("SSID", self.ssid), ("Wi-Fi password", self.wifi),
+        names = [name for name, field in (("Wi-Fi password", self.wifi),
                                           ("OTA password", self.ota)) if field.text() != field.text().strip()]
         self.warning.setText("Leading or trailing spaces will be preserved in " + ", ".join(names) if names else "")
 
     def accept(self):
         try:
+            self.ssid.setText(checked_ssid(self.ssid.text()))
             self.packet = config_packet(self.target, self.ssid.text(), self.wifi.text(), self.ota.text())
         except ValueError as error:
             self.warning.setText(str(error))
@@ -128,6 +132,9 @@ class OtaDialog(QDialog):
         self.minutes.setValue(5)
         self.minutes.setSuffix(" min")
         form.addRow("OTA window", self.minutes)
+        self.debug = QCheckBox("Wi-Fi debug for USB start (lists nearby networks)")
+        self.debug.setToolTip("Print SSIDs and their bytes to the serial log. Requires updated firmware.")
+        form.addRow(self.debug)
         self.local = QPushButton("Start OTA via USB")
         self.local.clicked.connect(self.start_usb)
         self.remote = QPushButton("Queue OTA via ChirpStack…")
@@ -138,9 +145,16 @@ class OtaDialog(QDialog):
         self.host.setPlaceholderText("ESP32 IPv4 address or mDNS name")
         self.host.setToolTip("If .local discovery fails, enter the device IP from the USB log or your router.")
         form.addRow("OTA host", self.host)
+        self.probe = QPushButton("Check OTA host")
+        self.probe.setToolTip("Check that the selected DevEUI answers over Wi-Fi. No upload or USB required.")
+        self.probe.clicked.connect(self.check_host)
         self.upload = QPushButton("Build and upload over Wi-Fi…")
         self.upload.clicked.connect(self.start_upload)
-        form.addRow(self.upload)
+        form.addRow(self.probe, self.upload)
+        self.verified = QLabel("✓ OTA complete. Device and running firmware verified.")
+        self.verified.setStyleSheet("background: #d7f5df; color: #14532d; padding: 6px; font-weight: bold;")
+        self.verified.hide()
+        form.addRow(self.verified)
         self.status = QLabel("Open an OTA window before uploading.")
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
@@ -169,9 +183,11 @@ class OtaDialog(QDialog):
         self.busy("")
 
     def busy(self, state):
+        if state:
+            self.verified.hide()
         self.pending = state
         self.configure.setEnabled(not state)
-        for widget in (self.local, self.remote, self.upload, self.minutes, self.host):
+        for widget in (self.debug, self.local, self.remote, self.probe, self.upload, self.minutes, self.host):
             widget.setEnabled(bool(self.eui) and not state)
 
     def confirm(self, message):
@@ -201,7 +217,8 @@ class OtaDialog(QDialog):
         self.usb("identify", b"OTAINFO1\n")
 
     def start_usb(self):
-        self.usb("start", f"RUN1 {self.eui} {self.minutes.value():02d}\n".encode())
+        suffix = " DEBUG" if self.debug.isChecked() else ""
+        self.usb("start", f"RUN1 {self.eui} {self.minutes.value():02d}{suffix}\n".encode())
 
     def timed_out(self):
         self.busy("")
@@ -216,6 +233,8 @@ class OtaDialog(QDialog):
             self.status.setText(self.failure_hint or line[7:])
             return
         if line == "[OTA1] Connecting":
+            if self.pending != "upload":
+                self.verified.hide()
             self.failure_hint = ""
             self.connection_failed = False
         elif line == "[OTA1] Wi-Fi connection failed":
@@ -244,6 +263,10 @@ class OtaDialog(QDialog):
             self.bench.save()
             self.update_identity()
             self.status.setText("ESP32 verified the saved values. Start OTA via USB to test Wi-Fi. The upload tests the OTA password.")
+        elif self.pending == "start" and line == "[OTA1] REJECTED" and self.debug.isChecked():
+            self.timer.stop()
+            self.busy("")
+            self.status.setText("Debug request rejected. Check DevEUI or disable debug and update firmware first.")
         elif self.pending in ("start", "save", "identify") and line != "[OTA1] Connecting":
             self.timer.stop()
             self.busy("")
@@ -252,6 +275,8 @@ class OtaDialog(QDialog):
             self.host.setText(line.split()[2])
             self.status.setText("Wi-Fi ready. Start the upload now.")
         elif line == "[OTA1] Closed":
+            if not self.verified.isHidden():
+                return
             if self.connection_failed and self.failure_hint:
                 self.status.setText(self.failure_hint)
             elif self.connection_failed:
@@ -275,6 +300,13 @@ class OtaDialog(QDialog):
                 application=self.plan["application"], profile=self.plan["profile"],
                 seconds=self.plan["seconds"], eui=self.eui, minutes=minutes))
 
+    def check_host(self):
+        host = self.host.text().strip()
+        if not host:
+            self.status.setText("Enter the ESP32 IP address or mDNS name.")
+            return
+        self.launch("probe", "ota_upload", dict(host=host, eui=self.eui, check_only=True))
+
     def start_upload(self):
         host = self.host.text().strip()
         password = self.settings.ota_password.text()
@@ -288,7 +320,8 @@ class OtaDialog(QDialog):
     def launch(self, state, module, request):
         self.busy(state)
         self.request = request
-        self.status.setText("Contacting ChirpStack…" if state == "queue" else "Building and uploading…")
+        self.status.setText({"queue": "Contacting ChirpStack…", "probe": "Checking the OTA host…",
+                             "upload": "Building and uploading…"}[state])
         self.process.start(sys.executable, ["-m", "lorawan_manager." + module])
 
     def send(self):
@@ -313,6 +346,13 @@ class OtaDialog(QDialog):
         self.output()
         if self.pending == "upload" and code == 3 and status == QProcess.ExitStatus.NormalExit:
             self.status.setText("Transferred, boot unconfirmed. Check USB or ChirpStack before retrying.")
+        elif self.pending == "probe":
+            address = bytes(self.process.readAllStandardOutput()).decode(errors="replace").strip()
+            if code == 0 and status == QProcess.ExitStatus.NormalExit and re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}", address):
+                self.host.setText(address)
+                self.status.setText(f"OTA ready. {self.eui} replied at {address}. Start the upload now.")
+            else:
+                self.status.setText("No matching reply. Check the log, IP address and OTA window. No upload started.")
         elif code or status != QProcess.ExitStatus.NormalExit:
             self.status.setText("Operation failed. Check the log and device status before retrying.")
         elif self.pending == "queue":
@@ -320,14 +360,15 @@ class OtaDialog(QDialog):
                 result = json.loads(bytes(self.process.readAllStandardOutput()))
             except ValueError:
                 result = {}
-            self.status.setText("Queued. Wait for the next uplink and Wi-Fi connection before uploading."
+            self.status.setText("Queued. After the next uplink, wait for Wi-Fi and select Check OTA host."
                                 if result.get("queue_id") else result.get("message") or result.get("error")
                                 or "Queue status unknown. Check ChirpStack.")
-        else:
+        elif self.pending == "upload":
+            self.verified.show()
             self.status.setText("Firmware boot verified. Check new uplinks in ChirpStack.")
         self.busy("")
 
     def reject(self):
-        if self.pending not in ("queue", "upload", "save"):
+        if self.pending not in ("queue", "probe", "upload", "save"):
             self.timer.stop()
             super().reject()

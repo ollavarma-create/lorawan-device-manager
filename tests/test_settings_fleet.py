@@ -77,6 +77,23 @@ class SettingsFleetTests(unittest.TestCase):
         self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
         settings.close()
 
+    def test_ssid_validation(self):
+        window = self.window()
+        s = window.settings
+        s.ssid.setText("wrong\tname")
+        s.wifi_password.setText("password")
+        s.save_wifi()
+        self.assertNotIn((OTA_SERVICE, "default"), self.store)
+        self.assertIn("U+0009", s.wifi_status.text())
+        s.ssid.setText("\nLabä\r")
+        self.assertIn("5/32", s.ssid_hint.text())
+        s.wifi_password.setText(" password! ")
+        s.save_wifi()
+        self.assertEqual(s.ssid.text(), "Labä")
+        self.assertEqual(s.preferences.value("ssid"), "Labä")
+        self.assertEqual(s.wifi_password.text(), " password! ")
+        window.close()
+
     def test_passwords(self):
         first = self.window()
         self.assertFalse(first.findChildren(QTabWidget))

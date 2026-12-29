@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 
 from .passwords import password_field
+from .ssid import checked_ssid, ssid_hint
 from .chirpstack import PROFILE_NAME, codec_script, downlink_payload
 
 
@@ -136,6 +137,7 @@ class SettingsDialog(QDialog):
         drain_form.addRow(self.queue_button)
 
         self.ssid = self.field(form, "OTA Wi-Fi SSID", "The existing Wi-Fi network the ESP32 joins during an update.")
+        self.ssid_hint = ssid_hint(form, self.ssid)
         self.wifi_password = password_field(form, "Wi-Fi password", "The password for this Wi-Fi network.")
         self.ota_password = password_field(form, "OTA password", "The separate password for ArduinoOTA.")
         save_wifi = QPushButton("Save Wi-Fi and OTA passwords")
@@ -207,11 +209,15 @@ class SettingsDialog(QDialog):
         self.wifi_password.clear()
         self.ota_password.clear()
         self.wifi_status.setText("Passwords are session-only until saved.")
-        if self.ssid.text() != self.preferences.value("saved_wifi_ssid", "") or not self.ssid.text():
+        try:
+            name = checked_ssid(self.ssid.text())
+        except ValueError:
+            return
+        if name != self.preferences.value("saved_wifi_ssid", ""):
             return
         try:
             record = json.loads(keyring.get_password(OTA_SERVICE, "default") or "{}")
-            if not isinstance(record, dict) or record.get("ssid") != self.ssid.text():
+            if not isinstance(record, dict) or record.get("ssid") != name:
                 raise ValueError
             self.wifi_password.setText(record["wifi"])
             self.ota_password.setText(record["ota"])
@@ -221,7 +227,11 @@ class SettingsDialog(QDialog):
         self.wifi_status.setText("Wi-Fi and OTA credentials restored from the system credential store.")
 
     def save_wifi(self):
-        ssid = self.ssid.text().strip("\r\n")
+        try:
+            ssid = checked_ssid(self.ssid.text())
+        except ValueError as error:
+            self.wifi_status.setText(str(error))
+            return
         wifi, ota = self.wifi_password.text(), self.ota_password.text()
         if not ssid or not (wifi or ota):
             self.wifi_status.setText("Enter the SSID and at least one password.")
@@ -238,6 +248,7 @@ class SettingsDialog(QDialog):
             )
             return
         self.preferences.setValue("saved_wifi_ssid", ssid)
+        self.ssid.setText(ssid)
         self.save_preferences()
         self.wifi_status.setText(
             "Wi-Fi and OTA credentials saved in the system credential store."
@@ -336,7 +347,12 @@ class SettingsDialog(QDialog):
     def save_preferences(self):
         self.preferences.setValue("address", self.address.text())
         self.preferences.setValue("tenant", self.tenant.text())
-        self.preferences.setValue("ssid", self.ssid.text())
+        try:
+            name = checked_ssid(self.ssid.text()) if self.ssid.text() else ""
+        except ValueError:
+            pass  # Keep the last valid preference while editing.
+        else:
+            self.preferences.setValue("ssid", name)
         self.preferences.setValue("tls", self.tls.isChecked())
 
     def update_actions(self):

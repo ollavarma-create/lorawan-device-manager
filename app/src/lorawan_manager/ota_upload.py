@@ -83,7 +83,11 @@ def upload(host, eui, password):
 
 if __name__ == "__main__":
     try:
-        sys.exit(upload(**json.load(sys.stdin)))
+        request = json.load(sys.stdin)
+        if request.pop("check_only", False):
+            print(verify_target(**request))
+        else:
+            sys.exit(upload(**request))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"OTA failed: {error}", file=sys.stderr)
         sys.exit(1)

@@ -12,8 +12,7 @@ struct OtaConfig {
   char password[64];
 };
 
-// src/mcp_ota.h — heti #include-rivien jälkeen, FUNKTIOIDEN ULOGOPULE
-void dumpSsid(const char* label, const char* ssid) {
+static void dumpSsid(const char* label, const char* ssid) {
   Serial.printf("[WiFi] %s len=%u: ", label, (unsigned)strlen(ssid));
   for (size_t i = 0; i < strlen(ssid); i++) Serial.printf("%02x ", (unsigned char)ssid[i]);
   Serial.println();
@@ -96,28 +95,23 @@ static const char *authLabel(wifi_auth_mode_t mode) {
 }
 
 static void checkTarget(const char *ssid) {
-  WiFi.setSleep(false);
-
   int n = WiFi.scanNetworks(false, true, false, 250);
-
   Serial.printf("[WiFi] Scan result: %d\n", n);
-  Serial.printf("[WiFi] Looking for '%s'\n", ssid);
-  dumpSsid("target", ssid);              // <-- UUSI RIVI
-
+  dumpSsid("target", ssid);
   for (int i = 0; i < n; ++i) {
     String name = WiFi.SSID(i);
-
-    Serial.printf("[WiFi] %-24s ch=%2d RSSI=%d %s\n",
-                  name.c_str(),
-                  (int)WiFi.channel(i),
-                  (int)WiFi.RSSI(i),
-                  name == ssid ? "MATCH" : "");
-    if (name == ssid || true) dumpSsid("scan", name.c_str());   // <-- UUSI RIVI
+    bool match = name == ssid;
+    // Keep control characters from nearby SSIDs out of the serial protocol.
+    for (unsigned j = 0; j < name.length(); ++j) {
+      if ((uint8_t)name[j] < 32 || name[j] == 127) name[j] = '?';
+    }
+    Serial.printf("[WiFi] %-24s ch=%2d RSSI=%d auth=%s %s\n",
+                  name.c_str(), (int)WiFi.channel(i), (int)WiFi.RSSI(i),
+                  authLabel(WiFi.encryptionType(i)), match ? "MATCH" : "");
+    dumpSsid("scan", WiFi.SSID(i).c_str());
   }
-
   WiFi.scanDelete();
 }
-
 
 static bool connectOta(const OtaConfig &config, const char *host, bool scan) {
   WiFi.persistent(false);
@@ -127,13 +121,12 @@ static bool connectOta(const OtaConfig &config, const char *host, bool scan) {
     return false;
   }
   Serial.printf("[WiFi] STA MAC %s\n", WiFi.macAddress().c_str());
+  WiFi.setSleep(false);
   if (scan) checkTarget(config.ssid);
   disconnectReason.store(0);
   Serial.println("[WiFi] Joining access point");
-  
-  wl_status_t initial = WiFi.begin(config.ssid, config.wifi);
- 
 
+  wl_status_t initial = WiFi.begin(config.ssid, config.wifi);
   if (initial == WL_CONNECT_FAILED) Serial.println("[WiFi] WiFi.begin returned WL_CONNECT_FAILED");
   uint32_t start = millis();
   int lastReason = 0;
@@ -162,7 +155,7 @@ static bool connectOta(const OtaConfig &config, const char *host, bool scan) {
 }
 
 
-static void otaWindow(unsigned minutes, bool verifyOnly = false) {
+static void otaWindow(unsigned minutes, bool verifyOnly = false, bool debug = false) {
   OtaConfig config{};
   if (minutes < 1 || minutes > 15 || !readOta(config)) {
     Serial.println("[OTA1] Missing credentials or invalid duration");
@@ -171,7 +164,7 @@ static void otaWindow(unsigned minutes, bool verifyOnly = false) {
   char host[24], identity[72];
   snprintf(host, sizeof(host), "mcp-%016llx", devEUI);
   Serial.println("[OTA1] Connecting");
-  if (connectOta(config, host, !verifyOnly)) {
+  if (connectOta(config, host, debug && !verifyOnly)) {
     uint32_t start;
     WiFiUDP probe;
     if (!probe.begin(3234)) {
@@ -235,9 +228,10 @@ static void otaCommand(char *line) {
       Serial.printf("[OTA1] SAVED %s\n", expected);
       return;
     }
-    if (!strncmp(line, "RUN1 ", 5) && strlen(line) == 24 &&
+    bool debug = strlen(line) == 30 && !strcmp(line + 24, " DEBUG");
+    if (!strncmp(line, "RUN1 ", 5) && (strlen(line) == 24 || debug) &&
         isDigit(line[22]) && isDigit(line[23])) {
-      otaWindow(atoi(line + 22));
+      otaWindow(atoi(line + 22), false, debug);
       return;
     }
   }
