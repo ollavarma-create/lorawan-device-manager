@@ -351,6 +351,10 @@ class OtaDialog(QDialog):
             if code == 0 and status == QProcess.ExitStatus.NormalExit and re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}", address):
                 self.host.setText(address)
                 self.status.setText(f"OTA ready. {self.eui} replied at {address}. Start the upload now.")
+            elif status == QProcess.ExitStatus.NormalExit and code == 4:
+                self.status.setText("Host name not resolved yet. Try again after Wi-Fi connects or enter the ESP32 IP address.")
+            elif status == QProcess.ExitStatus.NormalExit and code == 5:
+                self.status.setText("No reply yet. Check the IP address and try again after the next uplink and Wi-Fi connection.")
             else:
                 self.status.setText("No matching reply. Check the log, IP address and OTA window. No upload started.")
         elif code or status != QProcess.ExitStatus.NormalExit:

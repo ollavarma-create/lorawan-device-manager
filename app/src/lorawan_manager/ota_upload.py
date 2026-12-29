@@ -33,7 +33,7 @@ def verify_target(host, eui):
             if reply != f"MCP9808-OTA1 {eui}".encode():
                 raise ValueError("Wrong device or firmware. Upload cancelled.")
             return address
-    raise ValueError("No matching OTA response. Check the IP address and maintenance window.")
+    raise TimeoutError("No matching OTA response. Check the IP address and maintenance window.")
 
 
 def verify_boot(address, eui, digest):
@@ -106,13 +106,26 @@ def upload(host, eui, password):
     return 0 if verify_boot(address, eui, digest) else 3
 
 
+def check_host(host, eui):
+    try:
+        address = verify_target(host, eui)
+    except socket.gaierror:
+        return 4
+    except (TimeoutError, ConnectionRefusedError):
+        return 5
+    except (OSError, ValueError) as error:
+        print(f"Host check: {error}", file=sys.stderr)
+        return 1
+    print(address)
+    return 0
+
+
 if __name__ == "__main__":
     try:
         request = json.load(sys.stdin)
         if request.pop("check_only", False):
-            print(verify_target(**request))
-        else:
-            sys.exit(upload(**request))
+            sys.exit(check_host(**request))
+        sys.exit(upload(**request))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"OTA failed: {error}", file=sys.stderr)
         sys.exit(1)

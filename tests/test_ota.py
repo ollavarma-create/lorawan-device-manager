@@ -1,4 +1,5 @@
 import os
+import socket
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
 from lorawan_manager.inventory import catalog, pin_defaults
 from lorawan_manager.ota import CredentialReview, OtaDialog, config_packet, wifi_failure
-from lorawan_manager.ota_upload import verify_boot, verify_target
+from lorawan_manager.ota_upload import check_host, verify_boot, verify_target
 from lorawan_manager.temperature import TemperatureBench
 
 
@@ -31,6 +32,18 @@ class OtaTests(unittest.TestCase):
         for bad in ("aa\nb", "\r\n", "a\tb", "a\u200bb", "a\u2028b", "a\x00b"):
             with self.assertRaises(ValueError):
                 config_packet(self.eui, bad, "password", "password")
+
+    @patch("lorawan_manager.ota_upload.verify_target")
+    @patch("builtins.print")
+    def test_host_pending_is_not_an_upload_error(self, log, verify):
+        for error, code in [(socket.gaierror(-2, "Unknown"), 4), (TimeoutError(), 5),
+                            (ConnectionRefusedError(), 5)]:
+            verify.side_effect = error
+            self.assertEqual(check_host("bench.local", self.eui), code)
+        log.assert_not_called()
+        verify.side_effect = ValueError("Wrong device")
+        self.assertEqual(check_host("bench.local", self.eui), 1)
+        self.assertIn("Wrong device", log.call_args.args[0])
 
     def test_packet(self):
         data = config_packet(self.eui, "ä" * 16, "a" * 63, "b" * 63)
@@ -196,6 +209,13 @@ class OtaTests(unittest.TestCase):
             dialog.probe.click()
             launch.assert_called_once_with("probe", "ota_upload",
                                            dict(host=dialog.host.text(), eui=self.eui, check_only=True))
+        for code in (4, 5):
+            with patch.object(dialog.process, "readAllStandardOutput", return_value=b""):
+                dialog.busy("probe")
+                dialog.finished_job(code, QProcess.ExitStatus.NormalExit)
+                self.assertIn("yet", dialog.status.text())
+                self.assertTrue(dialog.probe.isEnabled())
+                self.assertEqual(dialog.log.toPlainText(), "")
         with patch.object(dialog.process, "readAllStandardOutput", return_value=b"192.0.2.77\n"):
             dialog.busy("probe")
             dialog.finished_job(0, QProcess.ExitStatus.NormalExit)
