@@ -138,6 +138,10 @@ class ProvisionTests(unittest.TestCase):
                                    token=SimpleNamespace(text=lambda: "test"),
                                    tls=SimpleNamespace(isChecked=lambda: False),
                                    application=QComboBox(), profile=QComboBox())
+        settings.profile.addItem("BME280-ULP", "unrelated")
+        for i in range(220):
+            settings.profile.addItem(f"Other {i}", f"id-{i}")
+        plan.update(scope=settings.credential_scope(), profile="unrelated")
         save = Mock()
         dialog = ProvisionDialog(bench, plan, settings, save)
         bench.wizard = dialog
@@ -146,6 +150,20 @@ class ProvisionTests(unittest.TestCase):
         bench.read_serial()
         dialog.application.setCurrentIndex(1)
         dialog.new_app.setText("New")
+        self.assertTrue(dialog.auto_profile.isChecked())
+        self.assertTrue(dialog.profile.isHidden())
+        dialog.auto_profile.click()
+        self.assertFalse(dialog.profile.isHidden())
+        self.assertEqual(dialog.profile.currentData(), "unrelated")
+        with patch.object(dialog, "call") as call:
+            dialog.action.click()
+            self.assertEqual(call.call_args.kwargs["profile"], "unrelated")
+            dialog.profile.setCurrentIndex(0)
+            dialog.action.click()
+            call.assert_called_once()
+        dialog.profile.setCurrentIndex(1)
+        dialog.auto_profile.click()
+        self.assertTrue(dialog.profile.isHidden())
 
         def wait_for(phase):
             end = time.monotonic() + 30
@@ -161,11 +179,15 @@ class ProvisionTests(unittest.TestCase):
                 app.processEvents()
                 time.sleep(0.01)
             self.assertIsNone(self.devices.device)
+            self.assertTrue(dialog.auto_profile.isEnabled())
+            self.assertTrue(dialog.auto_profile.isChecked())
+            self.assertEqual(plan["profile"], "unrelated")
             self.assertIn("Cancelled", dialog.status.text())
         with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):
             dialog.action.click()
             wait_for("write")
         save.assert_called_once()
+        self.assertEqual(plan["profile"], "profile")
         key = self.devices.keys.nwk_key
         self.assertEqual(os.read(master, 128).decode(), f"SET1 {self.eui} {dialog.join.text()} {key}\n")
         self.assertNotIn(key, str(plan))

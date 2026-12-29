@@ -6,7 +6,7 @@ import secrets
 import sys
 
 from PySide6.QtCore import QProcess, QTimer, Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QLabel, QLineEdit, QMessageBox, QPushButton
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFormLayout, QLabel, QLineEdit, QMessageBox, QPushButton
 
 
 class ProvisionDialog(QDialog):
@@ -41,7 +41,13 @@ class ProvisionDialog(QDialog):
         self.new_app.setPlaceholderText("Name of the new application")
         self.application.addItem("Select application…", "")
         self.application.addItem("Create new application…", "+")
-        self.profile.addItem("Find or create dedicated MCP9808 profile", "")
+        self.auto_profile = QCheckBox("Find or create dedicated MCP9808 profile")
+        self.auto_profile.setChecked(True)
+        self.auto_profile.setToolTip(
+            "Ignore the saved profile and look for the dedicated profile for this interval. "
+            "Creation requires confirmation. Uncheck to select an existing profile manually."
+        )
+        self.profile.addItem("Select existing profile…", "")
         for box, source, field in [(self.application, settings.application, "application"),
                                    (self.profile, settings.profile, "profile")]:
             for i in range(source.count()):
@@ -53,7 +59,10 @@ class ProvisionDialog(QDialog):
         form.addRow("Application", self.application)
         form.addRow("New application", self.new_app)
         self.app_changed()
-        form.addRow("Device profile", self.profile)
+        form.addRow("Device profile", self.auto_profile)
+        form.addRow("Existing profile", self.profile)
+        form.setRowVisible(self.profile, False)
+        self.auto_profile.toggled.connect(lambda checked: form.setRowVisible(self.profile, not checked))
         self.profile.setToolTip("Verify EU868, Class A, OTAA, 1.0.4, RP002-1.0.4, interval, codec and measurements.")
         self.join = QLineEdit("02" + secrets.token_hex(7))
         self.join.setToolTip("Local test JoinEUI. Replace with your assigned 16 hexadecimal digits if available.")
@@ -70,7 +79,7 @@ class ProvisionDialog(QDialog):
         self.action = QPushButton("Check device and profile")
         self.action.clicked.connect(self.advance)
         form.addRow(self.action)
-        self.controls = (self.application, self.profile, self.join)
+        self.controls = (self.application, self.auto_profile, self.profile, self.join)
         self.identify()
 
     def refresh_live(self):
@@ -147,8 +156,12 @@ class ProvisionDialog(QDialog):
         if not re.fullmatch("[0-9a-f]{16}", join) or not int(join, 16):
             self.status.setText("Enter a nonzero 16-digit hexadecimal JoinEUI.")
             return
+        profile = "" if self.auto_profile.isChecked() else self.profile.currentData()
+        if not self.auto_profile.isChecked() and not profile:
+            self.status.setText("Select an existing profile or enable automatic MCP9808 profile selection.")
+            return
         self.options = dict(application="" if app == "+" else app, new_app=self.new_app.text().strip(),
-                            profile=self.profile.currentData(), name=self.plan["name"],
+                            profile=profile, name=self.plan["name"],
                             seconds=self.plan["seconds"], join=join)
         self.call("bench_check", **self.options)
 
